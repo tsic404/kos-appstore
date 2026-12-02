@@ -4,7 +4,7 @@ metadata:
   name: nginx
 spec:
   package:
-    digest: "sha256:f7af136cf34daa283214f61791d415009cd94353240322dec11cd752f6dff4bf"
+    digest: "sha256:2f607f333fa8eb38a43d91a015756bbccf76191ce55ef5c140090ae57c8fbd79"
     version: "1.27.0"
   config:
     - name: replicas
@@ -45,7 +45,7 @@ spec:
           containers:
             - name: {{ .Name }}
               image: {{ .Config.image }}
-              args: ["--log-level={{ .Config.logLevel }}"]
+              args: ["nginx", "-g", "daemon off; error_log /var/log/nginx/error.log {{ .Config.logLevel }};"]
               ports:
                 - containerPort: 80
     ---
