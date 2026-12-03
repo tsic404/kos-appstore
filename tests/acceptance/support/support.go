@@ -13,7 +13,7 @@ import (
 	"github.com/tsic404/kos-sdk/manifest"
 	"github.com/tsic404/kosd/pkg/catalogue"
 	"github.com/tsic404/kosd/pkg/extension"
-	"github.com/tsic404/kosd/pkg/pages"
+	"github.com/tsic404/kosd/pkg/panel"
 	"github.com/tsic404/kosd/tests/acceptance/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
@@ -23,11 +23,14 @@ import (
 // reader, and the call that connects the reader to the shell's catalogue once
 // StartShell has built it. apps are the window applications the offering
 // packages declare (KOSD-C-73); nil declares none.
-func Router(cluster *harness.Cluster, apps []manifest.AppManifest) (func(*pages.Config), func(*harness.Shell)) {
+func Router(cluster *harness.Cluster, apps []manifest.AppManifest) (func(*panel.Config), func(*harness.Shell)) {
 	late := &declarations{}
 	reader := appcenter.NewReadings(catalogue.New(late, cluster.Dynamic), cluster.Dynamic, apps, nil)
-	configure := func(config *pages.Config) {
-		config.Readings = pages.Router{appcenter.Identifier: reader}
+	configure := func(config *panel.Config) {
+		config.Products = append(config.Products, panel.Product{
+			Identifier: appcenter.Identifier,
+			Readings:   reader,
+		})
 	}
 	bind := func(shell *harness.Shell) { late.source = shell.Registry }
 	return configure, bind
