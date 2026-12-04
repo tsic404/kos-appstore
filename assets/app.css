@@ -276,3 +276,87 @@ button.primary {
   margin: 0 0 4px;
   color: #b3261e;
 }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.filters label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.filters input[type="search"] {
+  min-width: 180px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+}
+
+.filters .compatible {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step {
+  margin: 0 0 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.install-progress,
+.upgrade-result {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.install-progress h3,
+.upgrade-result h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.upgrade-result dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.upgrade-result dt {
+  color: var(--muted);
+}
+
+.upgrade-result dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The window's minimum width is 880px; below that the two-column layout would
+   push the detail and its confirmation out of reach (DASH-C-80). */
+@media (max-width: 899px) {
+  .layout {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .detail dl,
+  .application dl,
+  .upgrade-result dl {
+    grid-template-columns: 1fr;
+  }
+
+  .filters .compatible {
+    align-items: start;
+  }
+}
