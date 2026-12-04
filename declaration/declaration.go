@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	sdk "github.com/tsic404/kos-sdk/extension"
 	"github.com/tsic404/kos-sdk/manifest"
 	"github.com/tsic404/kosd/api"
 	"github.com/tsic404/kosd/pkg/extension"
@@ -74,31 +75,36 @@ func Manifest() (manifest.ExtensionManifest, error) {
 		return manifest.ExtensionManifest{}, fmt.Errorf("render the app-center page: %w", err)
 	}
 	return manifest.ExtensionManifest{
-		ID:               Identifier,
+		Identifier:       Identifier,
 		Version:          Version,
 		FrameworkVersion: FrameworkVersion,
 		Contributions: manifest.Contributions{
-			CatalogSources: []map[string]any{sourceDocument},
-			Pages:          []map[string]any{pageDocument},
-			Apps:           []manifest.AppManifest{appcenter.App(Version)},
+			CatalogueSources: []map[string]any{sourceDocument},
+			Pages:            []map[string]any{pageDocument},
+			Apps:             []manifest.AppManifest{appcenter.App(Version)},
 		},
-		Dependencies: manifest.Dependencies{Framework: FrameworkVersion},
-		Permissions: manifest.ExtensionPermissions{
-			Read:  readScopes(),
-			Roles: []string{string(write.RoleOwner), string(write.RoleMember), string(write.RoleGuest)},
+		// The app center holds no framework dependency of its own: its target
+		// range is the top-level frameworkVersion (KOSD-C-18).
+		Dependencies: manifest.Dependencies{},
+		Permissions: []manifest.ExtensionPermission{
+			// The page admits every signed-in role: the application's visibility,
+			// not the reader's role, decides which applications it lists
+			// (APPSTORE-C-78, KOSD-C-59).
+			{Contribution: appcenter.PageID, ReadScope: manifestReadScope(), RequiredRole: string(manifest.RoleGuest)},
+			{Contribution: catalogue.SourceID, ReadScope: manifestReadScope(), RequiredRole: string(manifest.RoleGuest)},
 		},
-		Config: map[string]any{},
-		Status: manifest.StatusDeclaration{
-			Component:     &manifest.ComponentStatus{Conditions: []string{}},
-			ObjectClasses: map[string]manifest.ObjectStatus{},
+		// No contribution declares a configurable property or a condition, so
+		// both structures are empty rather than filled with defaults.
+		Configuration: manifest.Configuration{
+			Schema:     map[string]any{},
+			Conditions: []string{},
 		},
-		UninstallRetention: manifest.UninstallRetention{
-			Contributions: map[string]manifest.RetentionAction{
-				"catalogSources": manifest.Delete,
-				"pages":          manifest.Delete,
-				"apps":           manifest.Delete,
-			},
-			ExternalResources: []string{},
+		Retention: []manifest.Retention{
+			// The catalogue and the page hold no data of their own; uninstall
+			// removes them and leaves nothing to keep (KOSD-C-29).
+			{Resource: "catalogueSources", Keep: false},
+			{Resource: "pages", Keep: false},
+			{Resource: "apps", Keep: false},
 		},
 	}, nil
 }
@@ -141,10 +147,14 @@ func readScope() extension.ReadScope {
 	}
 }
 
-// readScopes renders the same read scope for the packed manifest (KOSD-C-18).
-func readScopes() []manifest.ReadScope {
-	return []manifest.ReadScope{{
-		APIGroup:  api.Group,
-		Resources: []string{"applications", "applicationdefinitions"},
-	}}
+// manifestReadScope renders the read scope the packed manifest declares
+// (KOSD-C-18): the same API groups and kinds as the host declaration.
+func manifestReadScope() manifest.ReadScope {
+	return manifest.ReadScope{
+		Groups: []string{api.Group},
+		Kinds: []sdk.GroupKind{
+			{Kind: "Application"},
+			{Kind: "ApplicationDefinition"},
+		},
+	}
 }

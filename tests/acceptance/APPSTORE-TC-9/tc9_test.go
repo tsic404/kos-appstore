@@ -113,12 +113,12 @@ func TestTC9CatalogueEntrySyncAndDigest(t *testing.T) {
 		}
 		source.Entries[index].Definition.Template = originalTemplate + "data:\n  changed: \"yes\"\n"
 	}
-	content, err := extension.Marshal(changed)
+	content, digest, err := extension.Pack(changed, nil)
 	if err != nil {
-		t.Fatalf("marshal the changed declaration: %v", err)
+		t.Fatalf("pack the changed declaration: %v", err)
 	}
 	artifacts["test://appstore-changed"] = content
-	cluster.RepointComponent(t, "appstore", "test://appstore-changed", extension.DigestOf(content))
+	cluster.RepointComponent(t, "appstore", "test://appstore-changed", digest)
 	shell.Use(cluster.ExtensionStateWith(t, artifacts, shell.Retention()))
 	shell.SyncCatalogue(t)
 

@@ -3,11 +3,16 @@ package declaration_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
+	sdk "github.com/tsic404/kos-sdk/extension"
 	"github.com/tsic404/kos-sdk/manifest"
+	"github.com/tsic404/kosd/api"
 	"github.com/tsic404/kosd/pkg/extension"
 
+	"github.com/tsic404/kos-appstore/appcenter"
+	"github.com/tsic404/kos-appstore/catalogue"
 	"github.com/tsic404/kos-appstore/declaration"
 )
 
@@ -61,14 +66,14 @@ func TestManifestValidates(t *testing.T) {
 		t.Fatalf("manifest is invalid: %v", checked.Issues)
 	}
 	declared := checked.Manifest
-	if declared.ID != declaration.Identifier || declared.Version != declaration.Version {
+	if declared.Identifier != declaration.Identifier || declared.Version != declaration.Version {
 		t.Fatalf("manifest = %s@%s, want %s@%s",
-			declared.ID, declared.Version, declaration.Identifier, declaration.Version)
+			declared.Identifier, declared.Version, declaration.Identifier, declaration.Version)
 	}
 	if declared.FrameworkVersion != declaration.FrameworkVersion {
 		t.Fatalf("frameworkVersion = %q, want %q", declared.FrameworkVersion, declaration.FrameworkVersion)
 	}
-	if len(declared.Contributions.CatalogSources) != 1 || len(declared.Contributions.Pages) != 1 {
+	if len(declared.Contributions.CatalogueSources) != 1 || len(declared.Contributions.Pages) != 1 {
 		t.Fatalf("contributions = %+v, want one catalogue source and one page", declared.Contributions)
 	}
 	if len(declared.Contributions.Apps) != 1 {
@@ -77,15 +82,42 @@ func TestManifestValidates(t *testing.T) {
 	if window := declared.Contributions.Apps[0]; window.ID == "" || window.Entry == "" {
 		t.Fatalf("app = %+v, want an identified window with an entry", window)
 	}
-	if len(declared.Permissions.Write) != 0 {
-		t.Fatalf("write scopes = %+v, want none: the app center holds no cluster credential", declared.Permissions.Write)
+	wantKinds := []sdk.GroupKind{{Kind: "Application"}, {Kind: "ApplicationDefinition"}}
+	if len(declared.Permissions) != 2 {
+		t.Fatalf("permissions = %+v, want the page and the catalogue source", declared.Permissions)
 	}
-	if len(declared.Permissions.Read) != 1 {
-		t.Fatalf("read scopes = %+v, want the control-plane read the page performs", declared.Permissions.Read)
+	for index, permission := range declared.Permissions {
+		if permission.RequiredRole != string(manifest.RoleGuest) {
+			t.Errorf("permissions[%d].requiredRole = %q, want %q",
+				index, permission.RequiredRole, manifest.RoleGuest)
+		}
+		if len(permission.ReadScope.Groups) != 1 || permission.ReadScope.Groups[0] != api.Group {
+			t.Errorf("permissions[%d].readScope.groups = %v, want [%s]",
+				index, permission.ReadScope.Groups, api.Group)
+		}
+		if !slices.Equal(permission.ReadScope.Kinds, wantKinds) {
+			t.Errorf("permissions[%d].readScope.kinds = %v, want %v",
+				index, permission.ReadScope.Kinds, wantKinds)
+		}
+		if permission.ObjectWriters != nil {
+			t.Errorf("permissions[%d].objectWriters = %v, want none: the app center holds no cluster credential",
+				index, permission.ObjectWriters)
+		}
 	}
-	for _, class := range []string{"catalogSources", "pages", "apps"} {
-		if action, found := declared.UninstallRetention.Contributions[class]; !found || action != manifest.Delete {
-			t.Errorf("uninstall retention of %s = %q, want %q", class, action, manifest.Delete)
+	wantContributions := []string{appcenter.PageID, catalogue.SourceID}
+	for index, contribution := range wantContributions {
+		if declared.Permissions[index].Contribution != contribution {
+			t.Errorf("permissions[%d].contribution = %q, want %q",
+				index, declared.Permissions[index].Contribution, contribution)
+		}
+	}
+	wantRetention := []string{"catalogueSources", "pages", "apps"}
+	if len(declared.Retention) != len(wantRetention) {
+		t.Fatalf("retention = %+v, want %v", declared.Retention, wantRetention)
+	}
+	for index, class := range wantRetention {
+		if entry := declared.Retention[index]; entry.Resource != class || entry.Keep {
+			t.Errorf("retention[%d] = %+v, want %s kept=%t", index, entry, class, false)
 		}
 	}
 }
@@ -106,7 +138,10 @@ func TestBothProjectionsCarryTheSameEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the host entries: %v", err)
 	}
-	sources, _ := document["contributions"].(map[string]any)["catalogSources"].([]any)
+	sources, _ := document["contributions"].(map[string]any)["catalogueSources"].([]any)
+	if len(sources) != 1 {
+		t.Fatalf("packed catalogue sources = %v, want one", sources)
+	}
 	packed, err := hosted(sources[0].(map[string]any)["entries"])
 	if err != nil {
 		t.Fatalf("read the packed entries: %v", err)

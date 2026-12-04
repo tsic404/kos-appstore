@@ -9,9 +9,12 @@ import (
 	"testing"
 
 	"github.com/tsic404/kos-sdk/packaging"
+	"github.com/tsic404/kosd/pkg/extension"
 
+	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/artifact"
 	"github.com/tsic404/kos-appstore/assets"
+	"github.com/tsic404/kos-appstore/catalogue"
 	"github.com/tsic404/kos-appstore/declaration"
 )
 
@@ -91,8 +94,8 @@ func TestPackageCarriesTheManifestAndEveryAsset(t *testing.T) {
 	if err := json.Unmarshal(carried[packaging.ManifestEntry], &document); err != nil {
 		t.Fatalf("decode the manifest: %v", err)
 	}
-	if document["id"] != declaration.Identifier {
-		t.Fatalf("manifest id = %v, want %q", document["id"], declaration.Identifier)
+	if document["identifier"] != declaration.Identifier {
+		t.Fatalf("manifest identifier = %v, want %q", document["identifier"], declaration.Identifier)
 	}
 }
 
@@ -139,5 +142,61 @@ func TestPackageIsReproducible(t *testing.T) {
 	}
 	if first.Digest != second.Digest || !bytes.Equal(firstArchive, secondArchive) {
 		t.Fatalf("two builds differ: %s vs %s", first.Digest, second.Digest)
+	}
+}
+
+// TestPackedManifestParsesInTheKernel checks the artifact against the parser of
+// record: the packed manifest.json carries the closed top-level field set
+// KOSD-C-18 fixes, and the kernel reads it back with the product's three
+// contributions intact (KOSD-C-18, KOSD-C-73).
+func TestPackedManifestParsesInTheKernel(t *testing.T) {
+	_, archive, err := artifact.Package()
+	if err != nil {
+		t.Fatalf("build the package: %v", err)
+	}
+	manifestJSON, found := entries(t, archive)[packaging.ManifestEntry]
+	if !found {
+		t.Fatalf("archive carries no %s", packaging.ManifestEntry)
+	}
+	declared, err := extension.Parse(manifestJSON)
+	if err != nil {
+		t.Fatalf("the kernel rejects the packed manifest: %v", err)
+	}
+	if declared.Identifier != "kos-appstore" {
+		t.Fatalf("identifier = %q, want %q", declared.Identifier, "kos-appstore")
+	}
+
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(manifestJSON, &document); err != nil {
+		t.Fatalf("decode the packed manifest: %v", err)
+	}
+	wantFields := map[string]bool{
+		"identifier": true, "version": true, "frameworkVersion": true,
+		"contributions": true, "dependencies": true, "permissions": true,
+		"configuration": true, "retention": true,
+	}
+	if len(document) != len(wantFields) {
+		t.Fatalf("manifest carries %d top-level fields, want %d: %v", len(document), len(wantFields), document)
+	}
+	for field := range wantFields {
+		if _, found := document[field]; !found {
+			t.Errorf("manifest omits top-level field %q", field)
+		}
+	}
+	for field := range document {
+		if !wantFields[field] {
+			t.Errorf("manifest carries unexpected top-level field %q", field)
+		}
+	}
+
+	if len(declared.Contributions.CatalogueSources) != 1 ||
+		declared.Contributions.CatalogueSources[0].ID != catalogue.SourceID {
+		t.Fatalf("catalogue sources = %+v, want %q", declared.Contributions.CatalogueSources, catalogue.SourceID)
+	}
+	if len(declared.Contributions.Pages) != 1 || declared.Contributions.Pages[0].ID != appcenter.PageID {
+		t.Fatalf("pages = %+v, want %q", declared.Contributions.Pages, appcenter.PageID)
+	}
+	if len(declared.Contributions.Apps) != 1 || declared.Contributions.Apps[0].ID != appcenter.AppID {
+		t.Fatalf("apps = %+v, want %q", declared.Contributions.Apps, appcenter.AppID)
 	}
 }
