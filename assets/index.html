@@ -14,8 +14,18 @@
     <main class="layout">
       <section class="list" aria-label="可安装条目">
         <h2>可安装条目</h2>
+        <div class="filters" id="entries-filter">
+          <label>搜索
+            <input id="entries-search" type="search" placeholder="名称、标识或来源" />
+          </label>
+          <label class="compatible">
+            <input id="entries-compatible" type="checkbox" />
+            只看兼容条目
+          </label>
+        </div>
         <ul id="entries"></ul>
         <p class="empty" id="entries-empty" hidden>目录暂无可安装条目。</p>
+        <p class="empty" id="entries-no-match" hidden>没有匹配的条目；可调整搜索或筛选条件。</p>
       </section>
       <section class="detail" aria-label="条目详情">
         <h2>条目详情</h2>

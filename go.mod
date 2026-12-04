@@ -4,7 +4,9 @@ go 1.27.3
 
 require (
 	github.com/tsic404/kos-sdk v0.0.0-20261126125815-090da85139bf
-	github.com/tsic404/kosd v0.0.0-20261203190219-28d3cea2ca47
+	github.com/tsic404/kos-taskmanager v0.0.0-20261123082841-27bc8004826d
+	github.com/tsic404/kos-updater v0.0.0-20261120205717-76256e6435d6
+	github.com/tsic404/kosd v0.0.0-20261204060548-f95ddff2d97a
 	k8s.io/apimachinery v0.37.2
 	k8s.io/client-go v0.37.2
 	sigs.k8s.io/yaml v1.6.0
@@ -50,7 +52,6 @@ require (
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tsic404/kos-devicemanager v0.0.0-20261123022335-c1bd2da390fa // indirect
 	github.com/tsic404/kos-diagnostics v0.0.0-20261119100421-a6dfef2c3a62 // indirect
-	github.com/tsic404/kos-taskmanager v0.0.0-20261123082841-27bc8004826d // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect

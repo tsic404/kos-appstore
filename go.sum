@@ -122,8 +122,10 @@ github.com/tsic404/kos-sdk v0.0.0-20261126125815-090da85139bf h1:TJ8QzAYFpuodCmw
 github.com/tsic404/kos-sdk v0.0.0-20261126125815-090da85139bf/go.mod h1:8XFF1Ad9c8qk4V73jMF+b8Iln3CQKIsTACRnyBUhBE0=
 github.com/tsic404/kos-taskmanager v0.0.0-20261123082841-27bc8004826d h1:xXAtbI4HEaYJw9WvKBMtYl05OhH3E4WP5O14KnJITmE=
 github.com/tsic404/kos-taskmanager v0.0.0-20261123082841-27bc8004826d/go.mod h1:+Obomp9ehy6Rso+Av2giG7mtXbDpnz0D6JeKyUdw6Fo=
-github.com/tsic404/kosd v0.0.0-20261203190219-28d3cea2ca47 h1:nKKSK8LUpKlVgD1YRnhH5TNe20EzErrdhIqQIMPCtEo=
-github.com/tsic404/kosd v0.0.0-20261203190219-28d3cea2ca47/go.mod h1:O6L4x69hL57Ayuh99dBN6KV1fWfG6046T8RrysWBwbY=
+github.com/tsic404/kos-updater v0.0.0-20261120205717-76256e6435d6 h1:qkpCsn3xWzqe9trN+fdT3mSlffuejrxovFCLbL3Kt0c=
+github.com/tsic404/kos-updater v0.0.0-20261120205717-76256e6435d6/go.mod h1:pgdrluEDajDZEmV0GbyBQL64Mum5IeDHPk8UdrueedA=
+github.com/tsic404/kosd v0.0.0-20261204060548-f95ddff2d97a h1:goGgOK5iZsxVWB/zHMMNk92J2yiN2odm1U6mj/iZt7o=
+github.com/tsic404/kosd v0.0.0-20261204060548-f95ddff2d97a/go.mod h1:O6L4x69hL57Ayuh99dBN6KV1fWfG6046T8RrysWBwbY=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=

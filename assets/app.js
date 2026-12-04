@@ -77,6 +77,9 @@ export function createAppCenter({
     selectedApplication: "",
     upgradeAction: null,
     upgradeRefusal: null,
+    upgradeResult: null,
+    query: "",
+    compatibleOnly: false,
   };
 
   const elements = {
@@ -88,7 +91,25 @@ export function createAppCenter({
     installed: doc.getElementById("installed"),
     installedEmpty: doc.getElementById("installed-empty"),
     application: doc.getElementById("application"),
+    search: doc.getElementById("entries-search"),
+    compatible: doc.getElementById("entries-compatible"),
+    noMatch: doc.getElementById("entries-no-match"),
   };
+
+  // The search and compatibility controls narrow the catalogue read the page
+  // already carries; they never issue a read of their own (APPSTORE-C-82).
+  if (elements.search) {
+    elements.search.addEventListener("input", (event) => {
+      state.query = event && event.target ? String(event.target.value || "") : "";
+      renderEntries();
+    });
+  }
+  if (elements.compatible) {
+    elements.compatible.addEventListener("change", () => {
+      state.compatibleOnly = Boolean(elements.compatible.checked);
+      renderEntries();
+    });
+  }
 
   const buttons = new Map();
   const applicationButtons = new Map();
@@ -190,9 +211,10 @@ export function createAppCenter({
     const installed = items.find((candidate) => candidate && candidate.id === INSTALLED_ITEM);
     state.installed = installed && Array.isArray(installed.value) ? installed.value : [];
     state.upgradeAction = installed && installed.entry && installed.entry.path ? installed.entry : null;
-    // A fresh page read is a new observation, so a refusal the window recorded
-    // on an earlier attempt is not carried over it.
+    // A fresh page read is a new observation, so a refusal or result the window
+    // recorded on an earlier attempt is not carried over it.
     state.upgradeRefusal = null;
+    state.upgradeResult = null;
     if (!item) {
       state.entries = [];
       state.action = null;
@@ -242,10 +264,28 @@ export function createAppCenter({
   // offers any more is dropped with the read that returned it, so a removed
   // source leaves no stale row (APPSTORE-C-24).
   function renderEntries() {
+    const query = state.query.trim().toLowerCase();
+    const visible = state.entries.filter((entry) => {
+      if (state.compatibleOnly && !entry.installable) {
+        return false;
+      }
+      if (query === "") {
+        return true;
+      }
+      return [entry.name, entry.id, entry.source].some((value) =>
+        String(value || "").toLowerCase().includes(query),
+      );
+    });
     elements.entries.replaceChildren();
     buttons.clear();
     elements.entriesEmpty.hidden = state.entries.length !== 0;
-    for (const entry of state.entries) {
+    // An unreadable or incompatible entry stays in the list with its source and
+    // reason, so a partial catalogue failure is distinguishable from a search
+    // that matches nothing (APPSTORE-C-82).
+    if (elements.noMatch) {
+      elements.noMatch.hidden = state.entries.length === 0 || visible.length !== 0;
+    }
+    for (const entry of visible) {
       const item = doc.createElement("li");
       const button = doc.createElement("button");
       button.type = "button";
@@ -377,6 +417,37 @@ export function createAppCenter({
     return empty;
   }
 
+  // stepLine names where the operator stands in the install or upgrade flow, so
+  // parameters, preflight, confirmation and result cannot be mistaken for one
+  // another (APPSTORE-C-82).
+  function stepLine(step) {
+    const line = doc.createElement("p");
+    line.className = "step";
+    line.textContent = `当前步骤：${step}`;
+    return line;
+  }
+
+  function applicationStep(application, update) {
+    if (state.upgradeResult && state.upgradeResult.application === application.name) {
+      return "升级结果";
+    }
+    const irreversible =
+      update.preview && Array.isArray(update.preview.irreversible) ? update.preview.irreversible : [];
+    if (irreversible.length > 0) {
+      return "升级阻塞";
+    }
+    if (state.upgradeRefusal && state.upgradeRefusal.application === application.name) {
+      return "升级阻塞";
+    }
+    if (update.preview) {
+      return "确认升级";
+    }
+    if (update.available) {
+      return "升级预览";
+    }
+    return "查看";
+  }
+
   // applicationNodes shows one installed application from the served value: the
   // application object's own phase, health and conditions (KOSD-C-33), the
   // update the catalogue offers it, the framework's preview (KOSD-C-34) and the
@@ -399,8 +470,8 @@ export function createAppCenter({
     row("健康", text(application.health || "—"));
     row("条件", conditionList(application.conditions));
 
-    const nodes = [list];
     const update = application.update || {};
+    const nodes = [stepLine(applicationStep(application, update)), list];
     if (update.available) {
       nodes.push(updateSection(update));
     } else {
@@ -427,7 +498,35 @@ export function createAppCenter({
       upgrade.addEventListener("click", () => void upgradeApplication(application));
       nodes.push(upgrade);
     }
+    if (state.upgradeResult && state.upgradeResult.application === application.name) {
+      nodes.push(upgradeResultSection(application));
+    }
     return nodes;
+  }
+
+  // upgradeResultSection presents the result of the upgrade the operator just
+  // confirmed: the phase, health and conditions are the next page read's, not a
+  // claimed success (KOSD-C-33, APPSTORE-C-79).
+  function upgradeResultSection(application) {
+    const section = doc.createElement("section");
+    section.className = "upgrade-result";
+    const heading = doc.createElement("h3");
+    heading.textContent = "升级结果";
+    section.append(heading);
+    const list = doc.createElement("dl");
+    const row = (label, value) => {
+      const term = doc.createElement("dt");
+      term.textContent = label;
+      const description = doc.createElement("dd");
+      description.append(value);
+      list.append(term, description);
+    };
+    row("目标版本", text(state.upgradeResult.target || "—"));
+    row("阶段", text(application.phase || "—"));
+    row("健康", text(application.health || "—"));
+    row("条件", conditionList(application.conditions));
+    section.append(list);
+    return section;
   }
 
   // conditionList renders the conditions the application object carries; the
@@ -709,12 +808,14 @@ export function createAppCenter({
       return;
     }
 
-    // The progress and the result are the reader's next page read; the window
-    // keeps no progress state of its own (KOSD-C-33).
+    // Acceptance is the response; the result is the reader's next page read.
+    // The window keeps no progress state of its own (KOSD-C-33).
+    const target = application.update && application.update.version ? application.update.version : "目标版本";
     await loadPage();
+    state.upgradeResult = { application: name, target };
     state.selectedApplication = name;
     showApplication();
-    setStatus(`升级请求已提交：${name}`);
+    setStatus(`升级请求已受理：${name}；结果取自此后的页面读取`);
   }
 
   // collectSetSensitiveKeys returns the stored config keys the read served as a
@@ -1017,6 +1118,7 @@ export function createAppCenter({
     const heading = doc.createElement("h3");
     heading.textContent = `安装 ${entry.name || entry.id}`;
     form.append(heading);
+    form.append(stepLine("参数与预检"));
 
     const owner = doc.createElement("p");
     owner.className = "note";
@@ -1354,6 +1456,7 @@ export function createAppCenter({
     const heading = doc.createElement("h3");
     heading.textContent = "确认安装";
     box.append(heading);
+    box.append(stepLine("确认安装"));
 
     if (plan.summary) {
       const summary = doc.createElement("p");
@@ -1522,6 +1625,7 @@ export function createAppCenter({
       body = {};
     }
     renderResult(body && body.ref ? body.ref : createdOf(install.plan));
+    await showInstallProgress(install);
   }
 
   // renderResult shows the created object set and the owner the session
@@ -1534,6 +1638,7 @@ export function createAppCenter({
     const heading = doc.createElement("h3");
     heading.textContent = "安装已提交";
     box.append(heading);
+    box.append(stepLine("安装结果"));
 
     const label = doc.createElement("p");
     label.className = "note";
@@ -1577,6 +1682,36 @@ export function createAppCenter({
       install.previewActions.hidden = true;
     }
     elements.install.append(box);
+  }
+
+  // showInstallProgress separates acceptance from completion: the accepted
+  // write is the response, while completion is the application's own phase in
+  // the next page read (KOSD-C-33, APPSTORE-C-82).
+  async function showInstallProgress(install) {
+    const name = install.manifest.metadata.name;
+    await loadPage();
+    const application = state.installed.find((candidate) => candidate && candidate.name === name);
+    const box = findClassName(elements.install, "result");
+    if (!box) {
+      return;
+    }
+    const progress = doc.createElement("section");
+    progress.className = "install-progress";
+    const heading = doc.createElement("h3");
+    heading.textContent = "安装进度";
+    progress.append(heading);
+    const line = doc.createElement("p");
+    line.className = "install-state";
+    line.textContent = application
+      ? application.phase === "Ready"
+        ? `安装完成：阶段 ${application.phase}`
+        : `安装进行中：阶段 ${application.phase || "—"}`
+      : "安装已受理；应用尚未出现在已安装列表，刷新后查看结果。";
+    progress.append(line);
+    box.append(progress);
+    if (application && application.phase === "Ready") {
+      setStatus(`安装完成：${name}`);
+    }
   }
 
   // createdOf reads the created objects from the previewed plan; it is the set
