@@ -13,8 +13,9 @@
 // The install form is laid out from the entry's config structure — the shell
 // never writes down an application field and never judges a value; the write
 // path refuses a submission and names the field and its constraint (KOSD-C-32).
-// The confirmation preview is the plan request's answer (KOSD-C-62), and the
-// confirmed install is the control-plane write the page item names
+// The confirmation preview is the plan request's answer plus the submitted
+// non-sensitive values under their form field names (KOSD-C-62, APPSTORE-C-83),
+// and the confirmed install is the control-plane write the page item names
 // (APPSTORE-C-76). The application belongs to the installing session account:
 // the surface has no owner entry (KOSD-C-60).
 //
@@ -1443,10 +1444,25 @@ export function createAppCenter({
     }
   }
 
+  // submittedConfig is the typed config the previewed manifest carries: the
+  // values the form built, which the plan answer does not repeat (KOSD-C-62).
+  function submittedConfig(install) {
+    const spec = install.manifest && install.manifest.spec;
+    return spec && spec.config && typeof spec.config === "object" ? spec.config : {};
+  }
+
+  // sensitiveFields names the declared write-only fields, whose values never
+  // reach a rendered surface (KOSD-C-14).
+  function sensitiveFields(install) {
+    const fields = Array.isArray(install.entry.config) ? install.entry.config : [];
+    return fields.filter((field) => field.sensitive).map((field) => field.name);
+  }
+
   // renderPreview shows the plan request's answer: the three difference
-  // classes, the rendered summary and the warnings, plus the declared
-  // permissions and the session owner the confirmation carries (KOSD-C-62,
-  // APPSTORE-C-77).
+  // classes, the rendered summary and the warnings, the submitted non-sensitive
+  // values by their form field names, plus the declared permissions and the
+  // session owner the confirmation carries (KOSD-C-62, APPSTORE-C-77,
+  // APPSTORE-C-83).
   function renderPreview() {
     const install = state.install;
     const plan = install.plan;
@@ -1469,6 +1485,7 @@ export function createAppCenter({
     box.append(planSection("将更新", plan.update, "preview-updates"));
     box.append(planSection("将删除", plan.delete, "preview-deletes"));
     box.append(warningSection(plan.warnings));
+    box.append(configValuesSection(doc, submittedConfig(install), sensitiveFields(install)));
     box.append(permissionsSection(install.entry.permissions));
 
     const sensitive = sensitiveStates(install);
@@ -1767,6 +1784,86 @@ export function createAppCenter({
   }
 
   return { start };
+}
+
+// configValuesSection lists one submitted config by the form's own field names,
+// keeping the hierarchy and the type of every value (APPSTORE-C-83,
+// APPSTORE-TC-173). A sensitive field is never rendered here: only whether it
+// is set belongs to the surface (KOSD-C-14).
+export function configValuesSection(doc, config, sensitive = []) {
+  const section = doc.createElement("section");
+  section.className = "plan-class";
+  const heading = doc.createElement("h4");
+  heading.textContent = "将提交的配置";
+  section.append(heading);
+  const list = configValueList(doc, config, new Set(sensitive), 0);
+  if (list) {
+    section.append(list);
+    return section;
+  }
+  const empty = doc.createElement("p");
+  empty.className = "empty";
+  empty.textContent = "无";
+  section.append(empty);
+  return section;
+}
+
+// configValueList renders one object or array as a list of name-value rows. A
+// nested object or array gets its own list under the row that names it, so the
+// hierarchy the config carries stays visible; the top level drops the declared
+// sensitive fields.
+function configValueList(doc, value, sensitive, depth) {
+  if (value === null || typeof value !== "object") {
+    return null;
+  }
+  const entries = Array.isArray(value)
+    ? value.map((item, index) => [String(index), item])
+    : Object.entries(value);
+  const visible = depth === 0 ? entries.filter(([name]) => !sensitive.has(name)) : entries;
+  if (visible.length === 0) {
+    return null;
+  }
+  const list = doc.createElement("ul");
+  list.className = "config-values";
+  for (const [name, child] of visible) {
+    const item = doc.createElement("li");
+    const label = doc.createElement("span");
+    label.className = "config-name";
+    label.textContent = `${name}：`;
+    item.append(label);
+    const nested = configValueList(doc, child, sensitive, depth + 1);
+    if (nested) {
+      item.append(nested);
+    } else {
+      const text = doc.createElement("span");
+      text.className = "config-value";
+      text.textContent = configValueText(child);
+      item.append(text);
+    }
+    list.append(item);
+  }
+  return list;
+}
+
+// configValueText renders one leaf with its type: a string stays quoted, an
+// integer or number stays bare, a boolean stays true/false, and an empty
+// container keeps its braces so a value is never mistaken for text.
+function configValueText(value) {
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "[]";
+  }
+  if (typeof value === "object") {
+    return "{}";
+  }
 }
 
 // addressSearch reads the query of one frame address; an address that does not
