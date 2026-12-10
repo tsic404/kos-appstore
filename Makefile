@@ -1,6 +1,7 @@
-# Local entry points for the appstore product. CI runs `lint`, `test` and
-# `acceptance`, one step per target; `package` builds the artifact a release
-# publishes. Nothing here pushes or publishes: the repository is the delivery.
+# Local entry points for the appstore product. CI runs `lint`, `unit`,
+# `coverage` and `integration`, one step per target; `package` builds the
+# artifact a release publishes. Nothing here pushes or publishes: the
+# repository is the delivery.
 
 SHELL := /bin/sh
 GO ?= go
@@ -18,9 +19,9 @@ ENVTEST_STAMP := $(ENVTEST_ASSETS)/.version
 # the post-unpack check read this same list, so a partial unpack stays unusable.
 ENVTEST_BINARIES := kube-apiserver etcd
 
-.PHONY: all fmt-check vet js-check lint test acceptance js-test package envtest-version envtest-assets clean
+.PHONY: all fmt-check vet js-check lint unit integration coverage coverage-check package envtest-version envtest-assets clean
 
-all: lint test
+all: lint unit coverage
 
 # fmt-check fails on any file gofmt would rewrite, so a stale format cannot hide
 # behind a passing test run.
@@ -33,26 +34,42 @@ fmt-check:
 vet:
 	$(GO) vet ./...
 
-# js-check parses the window module before a browser ever loads it: the asset is
-# shipped as it is, so a syntax error would otherwise surface only at runtime.
+# js-check parses every browser module before a browser ever loads one: the
+# asset ships as it is, so a syntax error would otherwise surface only at
+# runtime.
 js-check:
-	$(JS) --check assets/app.js
-
-# js-test runs the window's browser-side cases against the same module the
-# package ships; no build step and no install are involved.
-js-test:
-	$(JS) --test tests/acceptance/*/*.test.js
+	@for file in $$(git ls-files '*.js'); do $(JS) --check "$$file" || exit 1; done
 
 lint: fmt-check vet js-check
 
-# test needs a kube-apiserver and etcd for the migrated acceptance cases; the
-# assets are the pinned envtest release. The window's browser-side cases run
-# first and need only node.
-test: envtest-assets js-test
-	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" $(GO) test ./...
+# unit runs the migrated unit tests: every Go package that ships production code
+# and the window's browser-side cases. No kube-apiserver, no network and no
+# install are involved, which is what makes this the coverage denominator.
+unit:
+	$(GO) test ./appcenter ./artifact ./assets ./catalogue ./declaration ./cmd/... -count=1
+	@files=$$(git ls-files --cached --others --exclude-standard -- ':(glob)tests/unit/**/*.test.js'); $(JS) --test $$files
 
-acceptance: envtest-assets
-	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" $(GO) test ./tests/... -count=1 -v
+# integration keeps the contract evidence that needs a live page shell or a
+# control-plane API; it is deliberately not part of the coverage denominator.
+integration: envtest-assets
+# One package at a time: each case boots its own etcd and kube-apiserver, and
+# the harness lets envtest bind the default ports, so packages must not overlap.
+	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" $(GO) test ./tests/integration/... -count=1 -p 1 -v
+
+# coverage is the one gate: raw Go statement counts and Node line counts, with
+# the Node source-completeness guard. COVERAGE_MIN, GO_RUN and NODE_NAME_PATTERN
+# lower the threshold or select a real subset without changing the denominator.
+coverage:
+	@status=0; \
+	COVERAGE_MIN=$(COVERAGE_MIN) GO_RUN='$(GO_RUN)' GO=$(GO) bash hack/coverage.sh go || status=1; \
+	COVERAGE_MIN=$(COVERAGE_MIN) NODE_NAME_PATTERN='$(NODE_NAME_PATTERN)' JS=$(JS) bash hack/coverage.sh node || status=1; \
+	exit $$status
+
+# coverage-check runs the gate's refusal paths against the reports `make
+# coverage` left behind: a gate that accepted an unusable threshold or a broken
+# report fails the job here instead of passing quietly.
+coverage-check:
+	@bash hack/coverage-gate-test.sh
 
 # package writes the archive and its digest under dist/, which is what the
 # installer fetches and the system component names (KOSD-C-17).
@@ -94,6 +111,12 @@ envtest-assets:
 		exit 1; \
 	fi; \
 	printf '%s\n' "$(ENVTEST_K8S_VERSION)" > "$(ENVTEST_STAMP)"
+
+# The gate's knobs: a lower threshold or a selected subset are for exercising
+# the pass and fail paths; the CI step passes none of them.
+COVERAGE_MIN ?= 80
+GO_RUN ?= .
+NODE_NAME_PATTERN ?=
 
 clean:
 	rm -rf bin dist
