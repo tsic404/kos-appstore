@@ -210,9 +210,18 @@ button.primary {
 .preview-deletes,
 .created-objects,
 .plan-warnings,
-.changes {
+.changes,
+.config-values {
   margin: 0;
   padding-left: 18px;
+}
+
+.config-name {
+  color: var(--muted);
+}
+
+.config-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .permissions h3 {
