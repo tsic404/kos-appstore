@@ -15,8 +15,8 @@ KOS 系统应用项目：应用中心 — 目录来源、安装参数、安装�
 | `artifact/` | 打包 | 经 `kos-sdk` 的打包路径产出包与摘要，覆盖清单与全部 UI 资产 | `SDK-C-4`，引用 `KOSD-C-17` |
 | `assets/` | 窗口资产 | 应用窗口的 HTML/CSS/JS/图标，随包分发 | `KOSD-C-73` |
 | `cmd/kos-appstore/` | 构建入口 | 写出归档与摘要（`make package`） | `KOSD-C-17` |
-| `tests/acceptance/<TC-id>/` | 验收用例，目录名取设计编号；`*.go` 为控制面侧，`shell.test.js` 为窗口侧 | | `03-acceptance.md` 的对应条目 |
-| `tests/shell/` | 窗口侧的浏览器替身（假文档、假窗口、假 fetch、假时钟），无运行时依赖 | | |
+| `tests/unit/` | 单测：窗口模块的浏览器侧用例（`*.test.js`）与 `harness.js` 替身，无网络、无设备、无安装 | | |
+| `tests/integration/` | 集成证据：需要真实页面壳或控制面 API 的用例，按实际行为命名目录 | | `03-acceptance.md` 的对应条目 |
 
 ## 目录来源
 
@@ -64,22 +64,28 @@ KOS 系统应用项目：应用中心 — 目录来源、安装参数、安装�
 ## 构建与测试
 
 ```sh
-make lint        # gofmt 检查 + go vet + 窗口模块语法检查
-make test        # 单元测试、窗口侧用例与验收测试（自动下载 envtest 二进制）
-make js-test     # 只跑窗口侧的浏览器用例（需要 node）
-make acceptance  # 只跑 tests/acceptance 的 Go 用例，输出用例名
-make package     # 写出扩展包与摘要到 dist/
+make lint           # gofmt 检查 + go vet + 窗口模块语法检查
+make unit           # 单测：生产包与 tests/unit 的浏览器侧用例
+make coverage       # 覆盖率门禁：Go 语句与 Node 行，阈值 80%
+make coverage-check # 门禁的拒绝路径：无效阈值、坏报告、低覆盖子集都必须失败
+make integration    # 集成证据：需要页面壳或控制面 API 的用例（自动下载 envtest 二进制）
+make package        # 写出扩展包与摘要到 dist/
 ```
 
-验收测试使用 envtest 启动真实 kube-apiserver 与 etcd，通过控制面 API 与目录同步观察外部行为；
-页面断言取 `GET /api/v1/pages/app-center` 的返回值：`tests/acceptance/support` 按宿主的接线方式把本产品
-的读者接入页面壳，接线断开或读者错位时页面读取失败；
-环境变量 `KUBEBUILDER_ASSETS` 指向 envtest 二进制目录，`make test` 会下载并设置。同一目录下的
-`shell.test.js` 是窗口侧的用例部分：加载 `assets/app.js` 导出的窗口模块，用 `tests/shell/` 的替身
-驱动握手、目录读取与条目呈现，由 `node --test` 运行。
+单测是覆盖率的唯一来源：`tests/unit/` 加载 `assets/app.js` 导出的窗口模块，用同目录 `harness.js` 的替身
+（假文档、假窗口、假 fetch、假时钟）驱动握手、目录读取、安装与升级呈现，由 `node --test` 运行；
+Go 侧覆盖目录投影、页面 readings、声明、打包与构建入口，不启动控制面、不访问网络。
 
-当前验收用例：`tests/acceptance/APPSTORE-TC-9/`（P1）、`APPSTORE-TC-10/`（P1）、`APPSTORE-TC-57/`（P1）、
-`APPSTORE-TC-58/`（P1）、`APPSTORE-TC-162/`（P1）、`APPSTORE-TC-163/`（P1）。
+`make coverage` 由 `hack/coverage.sh` 收集并判定：Go 取 coverprofile 的语句计数（原始计数，不用四舍五入的
+百分比），Node 取 lcov 的行计数，并要求报告里的源文件集合与 `git ls-files ':(glob)assets/**/*.js'` 完全一致
+——多一个或少一个都失败，因为 Node 22 没有 `--test-coverage-include-all`。测试代码、集成用例与第三方模块
+不进分母。`COVERAGE_MIN`、`GO_RUN`、`NODE_NAME_PATTERN` 只用来验证门禁的通过与失败路径。
+
+集成用例在 `tests/integration/`：使用 envtest 启动真实 kube-apiserver 与 etcd，通过控制面 API 与目录同步
+观察外部行为；页面断言取 `GET /api/v1/pages/app-center` 的返回值，`tests/integration/support` 按宿主的
+接线方式把本产品的读者接入页面壳，接线断开或读者错位时页面读取失败。`KUBEBUILDER_ASSETS` 指向 envtest
+二进制目录，`make integration` 会下载并设置，且一次只跑一个包：每个用例各自启动控制面，端口不能重叠。
+容器探针用例还需要本机容器运行时。
 
 ## 边界
 

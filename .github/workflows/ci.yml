@@ -1,16 +1,29 @@
 name: CI
 
 # The check a pull request can show before it is merged. The steps mirror the
-# Makefile entry points one to one, so a formatting or vet failure cannot hide
-# behind the test run. The acceptance cases boot a real API server, so the pinned
-# control-plane version is read from the Makefile, which is its only declaration.
+# Makefile entry points one to one: formatting, vet and the browser modules'
+# syntax check run on their own, then the unit tests with the coverage gate, and
+# last the contract cases that boot a real API server, whose pinned
+# control-plane version is read from the Makefile, its only declaration.
 
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  # A manual run takes the same gate with a threshold or a test subset, which is
+  # how the failing path is exercised on a real runner: the pull-request and
+  # push triggers always use the defaults.
   workflow_dispatch:
+    inputs:
+      coverage_min:
+        description: "Coverage threshold for this run (default 80)"
+        required: false
+        default: "80"
+      go_run:
+        description: "Go -run pattern for this run (default .)"
+        required: false
+        default: "."
 
 permissions:
   contents: read
@@ -35,8 +48,20 @@ jobs:
         with:
           node-version: 22
 
-      - name: Format and vet
+      - name: Format, vet and syntax check
         run: make lint
+
+      - name: Unit tests
+        run: make unit
+
+      - name: Coverage gates
+        env:
+          COVERAGE_MIN: ${{ inputs.coverage_min || '80' }}
+          GO_RUN: ${{ inputs.go_run || '.' }}
+        run: make coverage
+
+      - name: Coverage gate refusal paths
+        run: make coverage-check
 
       - name: Read the pinned envtest version
         id: envtest
@@ -48,8 +73,5 @@ jobs:
           path: bin/envtest
           key: envtest-${{ runner.os }}-${{ runner.arch }}-v${{ steps.envtest.outputs.version }}
 
-      - name: Unit and acceptance tests
-        run: make test
-
-      - name: Acceptance suite
-        run: make acceptance
+      - name: Contract integration cases
+        run: make integration
