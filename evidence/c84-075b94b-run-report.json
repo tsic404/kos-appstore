@@ -8,6 +8,11 @@
    "level": "error",
    "text": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
    "url": "http://127.0.0.1:8096/api/v1/instances/apps/unreadable/changes"
+  },
+  {
+   "level": "error",
+   "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+   "url": "http://127.0.0.1:8096/api/v1/instances/apps/denied/changes"
   }
  ],
  "requests": [
@@ -115,6 +120,21 @@
    "status": 200
   },
   {
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/instances/alpha/site/changes",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/pages/app-center",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/instances/alpha/site/changes",
+   "status": 200
+  },
+  {
    "method": "POST",
    "url": "http://127.0.0.1:8096/api/v1/instances/apps/blocked/uninstall-preflight",
    "status": 200
@@ -135,13 +155,13 @@
    "status": 204
   },
   {
-   "method": "POST",
-   "url": "http://127.0.0.1:8096/api/v1/instances/beta/site/rollback-preflight",
-   "status": 200
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/instances/apps/denied/changes",
+   "status": 403
   },
   {
    "method": "OPTIONS",
-   "url": "http://127.0.0.1:8096/api/v1/instances/beta/site/rollback-preflight",
+   "url": "http://127.0.0.1:8096/api/v1/instances/apps/denied/changes",
    "status": 204
   }
  ],
