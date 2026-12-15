@@ -1,0 +1,48 @@
+{
+ "head": "4e45ce2",
+ "requests": [
+  {
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/pages/app-center",
+   "headers": {
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Authorization": "Bearer window-token",
+    "Referer": "http://127.0.0.1:8095/",
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0"
+   },
+   "status": 200
+  },
+  {
+   "method": "OPTIONS",
+   "url": "http://127.0.0.1:8096/api/v1/pages/app-center",
+   "headers": {
+    "Accept": "*/*",
+    "Access-Control-Request-Headers": "authorization",
+    "Access-Control-Request-Method": "GET",
+    "Origin": "http://127.0.0.1:8095",
+    "Sec-Fetch-Mode": "cors",
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+   },
+   "status": 204
+  },
+  {
+   "method": "GET",
+   "url": "http://127.0.0.1:8096/api/v1/pages/app-center",
+   "headers": {
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Authorization": "Bearer window-token",
+    "Referer": "http://127.0.0.1:8095/",
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0"
+   },
+   "status": 200
+  }
+ ],
+ "consoleEvents": [],
+ "exceptions": [],
+ "logEntries": [],
+ "failures": []
+}
