@@ -1,5 +1,5 @@
 {
- "head": "4e45ce2",
+ "head": "23310b4",
  "requests": [
   {
    "method": "GET",
@@ -12,6 +12,29 @@
     "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
     "sec-ch-ua-mobile": "?0"
    },
+   "timestamp": 1060638.417966,
+   "initiator": {
+    "type": "script",
+    "stack": {
+     "callFrames": [
+      {
+       "functionName": "loadPage",
+       "scriptId": "3",
+       "url": "http://127.0.0.1:8095/app.js",
+       "lineNumber": 159,
+       "columnNumber": 23
+      },
+      {
+       "functionName": "receive",
+       "scriptId": "3",
+       "url": "http://127.0.0.1:8095/app.js",
+       "lineNumber": 131,
+       "columnNumber": 9
+      }
+     ]
+    }
+   },
+   "frameId": "CC5B3EE617493E925A0F40F64F5C510E",
    "status": 200
   },
   {
@@ -24,6 +47,12 @@
     "Origin": "http://127.0.0.1:8095",
     "Sec-Fetch-Mode": "cors",
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+   },
+   "timestamp": 1060638.419316,
+   "initiator": {
+    "type": "preflight",
+    "url": "http://127.0.0.1:8096/api/v1/pages/app-center",
+    "requestId": "2446056.6"
    },
    "status": 204
   },
@@ -38,6 +67,29 @@
     "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
     "sec-ch-ua-mobile": "?0"
    },
+   "timestamp": 1060639.856487,
+   "initiator": {
+    "type": "script",
+    "stack": {
+     "callFrames": [
+      {
+       "functionName": "loadPage",
+       "scriptId": "3",
+       "url": "http://127.0.0.1:8095/app.js",
+       "lineNumber": 159,
+       "columnNumber": 23
+      },
+      {
+       "functionName": "receive",
+       "scriptId": "3",
+       "url": "http://127.0.0.1:8095/app.js",
+       "lineNumber": 131,
+       "columnNumber": 9
+      }
+     ]
+    }
+   },
+   "frameId": "493C5E883F00611F2A7AED6055119584",
    "status": 200
   }
  ],
