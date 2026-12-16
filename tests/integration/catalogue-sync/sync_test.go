@@ -14,7 +14,7 @@ import (
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
 	"github.com/tsic404/kosd/pkg/extension"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	appcatalogue "github.com/tsic404/kos-appstore/catalogue"
 	"github.com/tsic404/kos-appstore/declaration"

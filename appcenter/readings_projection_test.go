@@ -10,7 +10,9 @@ package appcenter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -278,6 +280,17 @@ func TestUpgradeEntry__keepsTheCatalogueStateOfTheApplicationsTheSessionMaySee(t
 	if upgrades[0].Phase != "Ready" || !upgrades[0].Update.Available || upgrades[0].Update.Version != "1.1.0" {
 		t.Errorf("path = %+v, want the application phase and the offered target", upgrades[0])
 	}
+	if len(reading.Rows) != len(upgrades) {
+		t.Fatalf("rows = %d, want one per upgrade path (%d)", len(reading.Rows), len(upgrades))
+	}
+	for _, row := range reading.Rows {
+		if !row.Writable || row.Reason != "" {
+			t.Fatalf("row = %+v, want a writable upgrade row", row)
+		}
+		if _, ok := row.Value.(upgradePath); !ok {
+			t.Fatalf("row value = %T, want the rendered upgrade path", row.Value)
+		}
+	}
 
 	// The control for the filter: a session that may see every application gets
 	// the invisible one too, from the same catalogue state and with the same
@@ -294,6 +307,14 @@ func TestUpgradeEntry__keepsTheCatalogueStateOfTheApplicationsTheSessionMaySee(t
 	}
 	if len(ownerUpgrades) != 3 {
 		t.Fatalf("owner upgrade paths = %+v, want every application the catalogue backs", ownerUpgrades)
+	}
+	if len(ownerReading.Rows) != len(ownerUpgrades) {
+		t.Fatalf("owner rows = %d, want one per upgrade path (%d)", len(ownerReading.Rows), len(ownerUpgrades))
+	}
+	for _, row := range ownerReading.Rows {
+		if !row.Writable || row.Reason != "" {
+			t.Fatalf("owner row = %+v, want a writable upgrade row", row)
+		}
 	}
 	for _, path := range ownerUpgrades {
 		if path.Name != "hidden" {
@@ -395,5 +416,273 @@ func TestRead__stampsTheInjectedObservationTime(t *testing.T) {
 	}
 	if !reading.ObservedAt.Equal(observed) {
 		t.Fatalf("observed at = %s, want the injected %s", reading.ObservedAt, observed)
+	}
+}
+
+// TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks covers
+// APPSTORE-C-84: a program-management row shows the current and previous
+// successful baselines the control plane stores, and the per-instance reads the
+// console session page uses for the rollback preview, uninstall preview and
+// change history, and only a writable row carries them.
+func TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks(t *testing.T) {
+	notes := v1beta1.Application{}
+	notes.Namespace = "apps"
+	notes.Name = "notes"
+	notes.Spec.Owner = "alice"
+	notes.Spec.DefinitionRef = "web"
+	notes.Status.Phase = "Ready"
+	notes.Status.Applied = &v1beta1.AppliedState{DefinitionDigest: "sha256:current"}
+	notes.Status.PreviousApplied = &v1beta1.AppliedState{DefinitionDigest: "sha256:previous"}
+
+	legacy := v1beta1.Application{}
+	legacy.Namespace = "apps"
+	legacy.Name = "legacy"
+	legacy.Spec.Owner = "alice"
+	legacy.Spec.DefinitionRef = "legacy"
+	legacy.Status.Phase = "Ready"
+	legacy.Status.Applied = &v1beta1.AppliedState{DefinitionDigest: "sha256:legacy-current"}
+	legacy.Status.PreviousApplied = &v1beta1.AppliedState{DefinitionDigest: "sha256:legacy-previous"}
+
+	reader := installedReader(t, projectionClient(t,
+		applicationObject(t, notes), applicationObject(t, legacy),
+	), extension.CatalogueEntry{
+		ID: "web", Display: extension.CatalogueDisplay{Name: "Web"},
+		Definition: v1beta1.ApplicationDefinitionSpec{
+			Package: v1beta1.PackageIdentity{Version: "2.0.0", Digest: "sha256:current"},
+		},
+	}, extension.CatalogueEntry{
+		ID: "legacy", Display: extension.CatalogueDisplay{Name: "Legacy"},
+		Definition: v1beta1.ApplicationDefinitionSpec{
+			Package: v1beta1.PackageIdentity{Version: "1.0.0", Digest: "sha256:legacy-previous"},
+		},
+	})
+
+	reading, failure := reader.Read(context.Background(), identity.Session{Username: "root", Role: write.RoleOwner},
+		extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+	if failure != nil {
+		t.Fatalf("read the installed item: %v", failure)
+	}
+	installed, ok := reading.Value.([]installedApplication)
+	if !ok {
+		t.Fatalf("installed value = %T, want the rendered application list", reading.Value)
+	}
+	if len(reading.Rows) != len(installed) {
+		t.Fatalf("rows = %d, want one per installed application (%d)", len(reading.Rows), len(installed))
+	}
+	for _, row := range reading.Rows {
+		if !row.Writable || row.Reason != "" {
+			t.Fatalf("row = %+v, want a writable owner row", row)
+		}
+		if _, ok := row.Value.(installedApplication); !ok {
+			t.Fatalf("row value = %T, want the rendered application", row.Value)
+		}
+	}
+
+	rendered := applicationNamed(t, installed, "notes")
+	if rendered.CurrentDigest != "sha256:current" || rendered.CurrentVersion != "2.0.0" {
+		t.Fatalf("current baseline = %q/%q, want the applied digest and its catalogue version",
+			rendered.CurrentDigest, rendered.CurrentVersion)
+	}
+	if rendered.PreviousDigest != "sha256:previous" || rendered.PreviousVersion != "" {
+		t.Fatalf("previous baseline = %q/%q, want the stored digest without an offered version",
+			rendered.PreviousDigest, rendered.PreviousVersion)
+	}
+	if rendered.Links == nil ||
+		rendered.Links.RollbackPreflight != "/api/v1/instances/apps/notes/rollback-preflight" ||
+		rendered.Links.UninstallPreflight != "/api/v1/instances/apps/notes/uninstall-preflight" ||
+		rendered.Links.Changes != "/api/v1/instances/apps/notes/changes" {
+		t.Fatalf("links = %+v, want the per-instance reads on a writable row", rendered.Links)
+	}
+
+	legacyRendered := applicationNamed(t, installed, "legacy")
+	if legacyRendered.CurrentVersion != "" || legacyRendered.PreviousVersion != "1.0.0" {
+		t.Fatalf("legacy versions = %q/%q, want the previous digest's catalogue version",
+			legacyRendered.CurrentVersion, legacyRendered.PreviousVersion)
+	}
+}
+
+// TestInstalledRows__keepAReadOnlySessionWithoutAModificationEntry covers
+// APPSTORE-C-84's read-only rule: a Guest sees a guest-visible instance but the
+// row carries no modification entry, while the Owner's row stays writable
+// (KOSD-C-53).
+func TestInstalledRows__keepAReadOnlySessionWithoutAModificationEntry(t *testing.T) {
+	shared := v1beta1.Application{}
+	shared.Namespace = "apps"
+	shared.Name = "shared"
+	shared.Spec.Owner = "bob"
+	shared.Spec.DefinitionRef = "web"
+	shared.Spec.Visibility.AllowGuests = true
+	shared.Status.Phase = "Ready"
+
+	reader := installedReader(t, projectionClient(t, applicationObject(t, shared)),
+		extension.CatalogueEntry{
+			ID: "web", Display: extension.CatalogueDisplay{Name: "Web"},
+			Definition: v1beta1.ApplicationDefinitionSpec{
+				Package: v1beta1.PackageIdentity{Version: "1.0.0", Digest: "sha256:web"},
+			},
+		})
+
+	guestReading, failure := reader.Read(context.Background(), identity.Session{Username: "visitor", Role: write.RoleGuest},
+		extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+	if failure != nil {
+		t.Fatalf("read the installed item as a guest: %v", failure)
+	}
+	if len(guestReading.Rows) != 1 {
+		t.Fatalf("guest rows = %+v, want the one visible instance", guestReading.Rows)
+	}
+	if guestReading.Rows[0].Writable || guestReading.Rows[0].Reason == "" {
+		t.Fatalf("guest row = %+v, want a read-only row with a reason", guestReading.Rows[0])
+	}
+
+	ownerReading, failure := reader.Read(context.Background(), identity.Session{Username: "root", Role: write.RoleOwner},
+		extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+	if failure != nil {
+		t.Fatalf("read the installed item as the owner: %v", failure)
+	}
+	if len(ownerReading.Rows) != 1 || !ownerReading.Rows[0].Writable || ownerReading.Rows[0].Reason != "" {
+		t.Fatalf("owner rows = %+v, want a writable row", ownerReading.Rows)
+	}
+}
+
+// TestInstalledLinks__followTheInstanceWriteJudgement covers APPSTORE-C-84's
+// link rule: only a row the session may write carries the per-instance reads.
+// A listed Member and a Guest keep their readable fields, writable false and
+// the reason, and their serialized row carries no links key at all.
+func TestInstalledLinks__followTheInstanceWriteJudgement(t *testing.T) {
+	notes := v1beta1.Application{}
+	notes.Namespace = "apps"
+	notes.Name = "notes"
+	notes.Spec.Owner = "alice"
+	notes.Spec.DefinitionRef = "web"
+	notes.Spec.Visibility.Members = []string{"carol"}
+	notes.Spec.Visibility.AllowGuests = true
+	notes.Status.Phase = "Ready"
+
+	reader := installedReader(t, projectionClient(t, applicationObject(t, notes)),
+		extension.CatalogueEntry{
+			ID: "web", Display: extension.CatalogueDisplay{Name: "Web"},
+			Definition: v1beta1.ApplicationDefinitionSpec{
+				Package: v1beta1.PackageIdentity{Version: "1.0.0", Digest: "sha256:web"},
+			},
+		})
+
+	cases := []struct {
+		name     string
+		session  identity.Session
+		writable bool
+		reason   string
+	}{
+		{"owner", identity.Session{Username: "root", Role: write.RoleOwner}, true, ""},
+		{"owning member", identity.Session{Username: "alice", Role: write.RoleMember}, true, ""},
+		{"listed member", identity.Session{Username: "carol", Role: write.RoleMember}, false, "当前会话无权修改该目标"},
+		{"guest", identity.Session{Username: "visitor", Role: write.RoleGuest}, false, "当前会话无权修改该目标"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// The reader is called outside a page read here, so no admitted-action
+			// set reaches it and the write permission alone decides the group.
+			reading, failure := reader.Read(context.Background(), tc.session,
+				extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+			if failure != nil {
+				t.Fatalf("read the installed item: %v", failure)
+			}
+			if len(reading.Rows) != 1 {
+				t.Fatalf("rows = %+v, want the one visible instance", reading.Rows)
+			}
+			row := reading.Rows[0]
+			if row.Writable != tc.writable {
+				t.Fatalf("row writable = %v, want %v", row.Writable, tc.writable)
+			}
+			if row.Reason != tc.reason {
+				t.Fatalf("row reason = %q, want %q", row.Reason, tc.reason)
+			}
+			installed, ok := reading.Value.([]installedApplication)
+			if !ok || len(installed) != 1 {
+				t.Fatalf("installed value = %T, want the one rendered application", reading.Value)
+			}
+			rendered := installed[0]
+			rowValue, ok := row.Value.(installedApplication)
+			if !ok {
+				t.Fatalf("row value = %T, want the rendered application", row.Value)
+			}
+			encoded, err := json.Marshal(rendered)
+			if err != nil {
+				t.Fatalf("marshal the row: %v", err)
+			}
+			if tc.writable {
+				if rendered.Links == nil || rowValue.Links == nil {
+					t.Fatalf("writable row lost its links: %+v", rendered)
+				}
+				if rendered.Links.RollbackPreflight != "/api/v1/instances/apps/notes/rollback-preflight" ||
+					rendered.Links.UninstallPreflight != "/api/v1/instances/apps/notes/uninstall-preflight" ||
+					rendered.Links.Changes != "/api/v1/instances/apps/notes/changes" {
+					t.Fatalf("links = %+v, want the whole per-instance group", rendered.Links)
+				}
+				if !strings.Contains(string(encoded), `"links"`) {
+					t.Fatalf("writable row encoding carries no links key: %s", encoded)
+				}
+				return
+			}
+			if rendered.Links != nil || rowValue.Links != nil {
+				t.Fatalf("read-only row carries links: %+v", rendered.Links)
+			}
+			if strings.Contains(string(encoded), `"links"`) {
+				t.Fatalf("read-only row encoding carries a links key: %s", encoded)
+			}
+		})
+	}
+}
+
+// TestInstalledList__rendersTheLastRollbackAndUninstallState covers
+// APPSTORE-C-84's progress and blocked facts: the last user rollback and the
+// uninstall blocking state travel from the application status unchanged
+// (KOSD-C-120, KOSD-C-122).
+func TestInstalledList__rendersTheLastRollbackAndUninstallState(t *testing.T) {
+	accepted := metav1.NewTime(time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC))
+	completed := metav1.NewTime(time.Date(2026, 12, 12, 9, 5, 0, 0, time.UTC))
+	blockedSince := metav1.NewTime(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC))
+
+	application := v1beta1.Application{}
+	application.Namespace = "apps"
+	application.Name = "site"
+	application.Spec.Owner = "alice"
+	application.Spec.DefinitionRef = "web"
+	application.Status.Phase = "Ready"
+	application.Status.Rollback = &v1beta1.RollbackStatus{
+		Target:       "sha256:previous",
+		RenderDigest: "sha256:previous-render",
+		Baseline:     "sha256:current-render",
+		SpecDigest:   "sha256:spec",
+		AcceptedAt:   &accepted,
+		CompletedAt:  &completed,
+	}
+	application.Status.Uninstall = &v1beta1.UninstallStatus{
+		Blocked: []v1beta1.ObjectRef{{
+			Group: api.Group, Version: v1beta1.GroupVersion.Version,
+			Kind: "Endpoint", Namespace: "apps", Name: "site",
+		}},
+		BlockedSince: &blockedSince,
+		Stalled:      true,
+	}
+
+	reader := installedReader(t, projectionClient(t, applicationObject(t, application)))
+	installed := installedOf(t, reader, identity.Session{Username: "alice", Role: write.RoleMember})
+	rendered := applicationNamed(t, installed, "site")
+
+	if rendered.Rollback == nil {
+		t.Fatal("rollback state is missing from the row")
+	}
+	if rendered.Rollback.Target != "sha256:previous" || rendered.Rollback.RenderDigest != "sha256:previous-render" ||
+		rendered.Rollback.Baseline != "sha256:current-render" || rendered.Rollback.SpecDigest != "sha256:spec" {
+		t.Fatalf("rollback = %+v, want the stored request", rendered.Rollback)
+	}
+	if rendered.Rollback.AcceptedAt == nil || rendered.Rollback.CompletedAt == nil ||
+		!rendered.Rollback.AcceptedAt.Time.Equal(accepted.Time) || !rendered.Rollback.CompletedAt.Time.Equal(completed.Time) {
+		t.Fatalf("rollback times = %+v, want the accepted and completed moments", rendered.Rollback)
+	}
+	if rendered.Uninstall == nil || len(rendered.Uninstall.Blocked) != 1 ||
+		rendered.Uninstall.Blocked[0].Kind != "Endpoint" || !rendered.Uninstall.Stalled ||
+		rendered.Uninstall.BlockedSince == nil || !rendered.Uninstall.BlockedSince.Time.Equal(blockedSince.Time) {
+		t.Fatalf("uninstall = %+v, want the blocked state", rendered.Uninstall)
 	}
 }

@@ -1,7 +1,7 @@
-// APPSTORE-TC-163 from the window side: the entry detail and the install
-// confirmation list exactly the permission set the package declares, an
-// undeclared permission name never appears, and neither surface offers a
-// grant or revoke entry (APPSTORE-AC-75, APPSTORE-C-77, KOSD-C-73).
+// APPSTORE-C-77 from the window side: the entry detail lists exactly the
+// permission set the package declares, an undeclared permission name never
+// appears, and the window offers no grant or revoke control and submits no plan
+// request (APPSTORE-AC-75, APPSTORE-C-77, APPSTORE-C-86, KOSD-C-73).
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,13 +11,11 @@ import {
   appCenterPage,
   buttonWith,
   elementsOf,
-  elementsWithClass,
   fakeDocument,
   fakeElement,
   fakeFetch,
   fakeIntervals,
   fakeWindow,
-  fieldControl,
   settle,
 } from "./harness.js";
 
@@ -64,128 +62,55 @@ const plain = {
 };
 
 async function open() {
-  const routes = {
-    ["GET " + pagePath]: { status: 200, body: appCenterPage([notifier, plain]) },
-    ["POST " + planPath]: {
-      status: 200,
-      body: {
-        plan: {
-          create: [{ ref: { group: "kos.tsic.top", kind: "Application", namespace: "default", name: "app" } }],
-          update: [],
-          delete: [],
-          summary: "1 个对象将被创建",
-          warnings: [],
-        },
-      },
-    },
-  };
   const document = fakeDocument({
     status: fakeElement("p"),
     entries: fakeElement("ul"),
     "entries-empty": fakeElement("p"),
+    "entries-no-match": fakeElement("p"),
     installed: fakeElement("ul"),
     "installed-empty": fakeElement("p"),
     detail: fakeElement("div"),
     application: fakeElement("div"),
-    install: fakeElement("div"),
   });
   const window = fakeWindow(address());
-  createAppCenter({
-    document,
-    window,
-    fetch: fakeFetch(routes).fetch,
-    setInterval: fakeIntervals().setInterval,
-  }).start();
+  const network = fakeFetch({
+    ["GET " + pagePath]: { status: 200, body: appCenterPage([notifier, plain]) },
+    ["POST " + planPath]: { status: 200, body: { plan: {} } },
+  });
+  createAppCenter({ document, window, fetch: network.fetch, setInterval: fakeIntervals().setInterval }).start();
   window.deliver({
     origin: consoleOrigin,
     source: window.parent,
-    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-11-13T15:00:00Z" },
+    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-12-15T15:00:00Z" },
   });
   await settle();
-  return { document };
+  return { document, network };
 }
 
-// permissionNames returns the names one rendered permission list carries.
-function permissionNames(root) {
-  const list = elementsWithClass(root, "permission-names")[0];
-  if (!list) return [];
-  return elementsOf(list, "li").map((item) => item.textContent.trim());
-}
-
-// assertNoGrantEntry checks that the surface offers neither a grant nor a
-// revoke entry, and no control for a permission name (APPSTORE-C-77).
-function assertNoGrantEntry(root) {
-  for (const word of ["授予", "撤销", "添加权限"]) {
-    assert.equal(buttonWith(root, word), null, "the surface offers no " + word + " entry");
-  }
-  for (const control of elementsOf(root, "input")) {
-    for (const name of [notifier.permissions, undeclared].flat()) {
-      assert.notEqual(control.dataset.field, name, "no control names the permission " + name);
-    }
-  }
-}
-
-test("权限展示__详情与安装确认的集合等于包声明且没有授予入口", async () => {
-  const { document } = await open();
-  const install = document.getElementById("install");
-
-  // The declaring entry: detail and confirmation carry exactly the declared
-  // permission.
-  document.getElementById("entries").children[0].children[0].click();
+test("权限展示__只列出包声明的权限且没有授予撤销或安装入口", async () => {
+  const { document, network } = await open();
+  const list = document.getElementById("entries");
   const detail = document.getElementById("detail");
-  assert.deepEqual(permissionNames(detail), ["notifications"]);
-  for (const name of undeclared) {
-    assert.doesNotMatch(detail.textContent, new RegExp(name));
-  }
-  assertNoGrantEntry(detail);
 
-  buttonWith(detail, "安装").click();
-  assert.deepEqual(permissionNames(install), ["notifications"]);
-  for (const name of undeclared) {
-    assert.doesNotMatch(install.textContent, new RegExp(name));
-  }
-  assertNoGrantEntry(install);
-
-  fieldControl(install, "name").value = "app";
-  buttonWith(install, "预览差异").click();
-  await settle();
-  assert.match(install.textContent, /确认安装/);
-  // The confirmation surface itself lists the declared set, not the form above it.
-  const confirmation = elementsWithClass(install, "preview")[0];
-  assert.deepEqual(permissionNames(confirmation), ["notifications"]);
-  for (const name of undeclared) {
-    assert.doesNotMatch(confirmation.textContent, new RegExp(name));
-  }
-  assertNoGrantEntry(confirmation);
-
-  // The application that declares none: both surfaces list no permission at all
-  // and still offer no grant entry.
-  buttonWith(install, "取消").click();
-  document.getElementById("entries").children[1].children[0].click();
-  assert.deepEqual(permissionNames(detail), []);
+  list.children[0].children[0].click();
+  assert.match(detail.textContent, /notifications/);
+  list.children[1].children[0].click();
   assert.match(detail.textContent, /未声明权限/);
-  for (const name of [...notifier.permissions, ...undeclared]) {
+
+  // Neither the declared nor the empty set names an undeclared permission.
+  for (const name of undeclared) {
+    assert.doesNotMatch(document.getElementById("entries").textContent, new RegExp(name));
     assert.doesNotMatch(detail.textContent, new RegExp(name));
   }
-  assertNoGrantEntry(detail);
 
-  buttonWith(detail, "安装").click();
-  assert.deepEqual(permissionNames(install), []);
-  assert.match(install.textContent, /未声明权限/);
-  for (const name of [...notifier.permissions, ...undeclared]) {
-    assert.doesNotMatch(install.textContent, new RegExp(name));
+  // No grant, revoke or install control exists, and the window read is the
+  // only request: no plan request leaves the window (APPSTORE-C-86).
+  for (const label of ["授予", "撤销", "安装", "提交"]) {
+    assert.equal(buttonWith(detail, label), null, "the window must not offer " + label);
   }
-  assertNoGrantEntry(install);
-
-  fieldControl(install, "name").value = "app";
-  buttonWith(install, "预览差异").click();
-  await settle();
-  assert.match(install.textContent, /确认安装/);
-  const emptyConfirmation = elementsWithClass(install, "preview")[0];
-  assert.deepEqual(permissionNames(emptyConfirmation), []);
-  assert.match(emptyConfirmation.textContent, /未声明权限/);
-  for (const name of [...notifier.permissions, ...undeclared]) {
-    assert.doesNotMatch(emptyConfirmation.textContent, new RegExp(name));
-  }
-  assertNoGrantEntry(emptyConfirmation);
+  assert.deepEqual(
+    elementsOf(detail, "button").filter((button) => /授予|撤销|安装/.test(button.textContent)),
+    [],
+  );
+  assert.deepEqual(network.calls.map((call) => call.method + " " + call.url), ["GET " + pagePath]);
 });

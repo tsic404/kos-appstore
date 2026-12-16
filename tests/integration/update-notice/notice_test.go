@@ -22,7 +22,7 @@ import (
 	"github.com/tsic404/kosd/pkg/extension"
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/write"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -237,8 +237,8 @@ func TestUpdateNotice__appearsWithTheCatalogueReadWithoutACheckAction(t *testing
 		t.Fatalf("update = %v, want the still outstanding 2.0.0", update)
 	}
 
-	// There is no separate update-check entry: the page declares the two write
-	// entries and no action or item asks to check, refresh or sync.
+	// There is no separate update-check entry: the page declares the instance
+	// write entries and no action or item asks to check, refresh or sync.
 	ids := make([]string, 0, len(appcenter.Page().Actions))
 	for _, action := range appcenter.Page().Actions {
 		ids = append(ids, action.ID)
@@ -248,8 +248,13 @@ func TestUpdateNotice__appearsWithTheCatalogueReadWithoutACheckAction(t *testing
 		}
 	}
 	slices.Sort(ids)
-	if !slices.Equal(ids, []string{appcenter.InstallAction, appcenter.UpgradeAction}) {
-		t.Fatalf("page actions = %v, want only the install and upgrade entries", ids)
+	want := []string{
+		appcenter.InstallAction, appcenter.RollbackAction,
+		appcenter.UninstallAction, appcenter.UpgradeAction,
+	}
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("page actions = %v, want %v", ids, want)
 	}
 	for _, item := range appcenter.Page().Items {
 		if reference := strings.ToLower(item.Reference); strings.Contains(reference, "check") || strings.Contains(reference, "refresh") {

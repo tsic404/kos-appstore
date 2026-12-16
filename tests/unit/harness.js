@@ -264,16 +264,21 @@ export function fieldControl(root, name) {
 // appCenterPage builds one rendered app-center page: the entries item carries
 // the offers the reader generated (form fields and declared permissions), the
 // installed item carries the applications the reading session may see with the
-// update the catalogue offers each of them, and the upgrades item carries their
-// catalogue upgrade paths. Each item's entry names the write its action submits
-// (APPSTORE-C-31, APPSTORE-C-78, APPSTORE-C-79, KOSD-C-62).
+// row-wise write judgement, and the upgrades item carries their catalogue
+// upgrade paths. Each page action names the write its entry submits
+// (APPSTORE-C-31, APPSTORE-C-78, APPSTORE-C-79, APPSTORE-C-84, KOSD-C-62).
 export function appCenterPage(
   offers,
   install = { method: "POST", path: "/api/v1/resources/Application" },
   installed = [],
   upgrades = [],
+  rows = null,
+  installedReason = "",
 ) {
   const observedAt = "2026-11-13T10:00:00Z";
+  const upgradeEntry = { method: "PUT", path: "/api/v1/resources/Application" };
+  const installedRows =
+    rows || installed.map((value) => ({ value, writable: true, entry: upgradeEntry }));
   return {
     id: "app-center",
     title: "应用中心",
@@ -299,8 +304,9 @@ export function appCenterPage(
         value: installed,
         observedAt,
         stale: false,
-        action: "upgrade",
-        entry: { method: "PUT", path: "/api/v1/resources/Application" },
+        rowWise: true,
+        rows: installedRows,
+        reason: installedReason,
       },
       {
         id: "upgrades",
@@ -310,12 +316,22 @@ export function appCenterPage(
         observedAt,
         stale: false,
         action: "upgrade",
-        entry: { method: "PUT", path: "/api/v1/resources/Application" },
+        entry: upgradeEntry,
       },
     ],
     actions: [
       { id: "install", entry: { method: install.method, path: install.path } },
-      { id: "upgrade", entry: { method: "PUT", path: "/api/v1/resources/Application" } },
+      { id: "upgrade", entry: upgradeEntry },
+      { id: "rollback", entry: { method: "POST", path: "/api/v1/action-requests" } },
+      { id: "uninstall", entry: { method: "DELETE", path: "/api/v1/resources/Application" } },
     ],
   };
+}
+// installedRow builds one row-wise instance judgement: a writable row carries
+// the upgrade entry, a read-only row carries its reason instead (KOSD-C-53).
+export function installedRow(
+  value,
+  { writable = true, reason = "", entry = { method: "PUT", path: "/api/v1/resources/Application" } } = {},
+) {
+  return writable ? { value, writable: true, entry } : { value, writable: false, reason };
 }

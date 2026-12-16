@@ -28,7 +28,7 @@ import (
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/panel"
 	"github.com/tsic404/kosd/pkg/write"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -248,11 +248,11 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 	stampAttribution(t, cluster)
 
 	// The app center carries the target version and the application's upgrade
-	// entry (APPSTORE-AC-77).
+	// entry on the instance row (APPSTORE-AC-77, KOSD-C-53).
 	center := page(t, shell, token, appcenter.PageID)
 	installedItem := itemOf(t, center, appcenter.InstalledItem)
-	if installedItem["entry"] == nil {
-		t.Fatalf("app-center installed item = %v, want the upgrade entry", installedItem)
+	if rowWise, _ := installedItem["rowWise"].(bool); !rowWise {
+		t.Fatalf("app-center installed item = %v, want row-wise instance rows", installedItem)
 	}
 	installed := support.Installed(t, shell, token)
 	if len(installed) != 1 || harness.String(installed[0], "name") != appName {
@@ -265,9 +265,21 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 	if version := harness.String(update, "version"); version != "2.0.0" {
 		t.Fatalf("target version = %q, want %q", version, "2.0.0")
 	}
-	entry, _ := installedItem["entry"].(map[string]any)
-	if action := harness.String(installedItem, "action"); action != appcenter.UpgradeAction {
-		t.Fatalf("installed item action = %q, want %q", action, appcenter.UpgradeAction)
+	rows, _ := installedItem["rows"].([]any)
+	var entry map[string]any
+	for _, raw := range rows {
+		row, _ := raw.(map[string]any)
+		value, _ := row["value"].(map[string]any)
+		if harness.String(value, "name") != appName {
+			continue
+		}
+		if writable, _ := row["writable"].(bool); !writable {
+			t.Fatalf("instance row = %v, want the session's upgrade entry", row)
+		}
+		entry, _ = row["entry"].(map[string]any)
+	}
+	if entry == nil {
+		t.Fatalf("app-center installed rows = %v, want the upgrade entry on %q", rows, appName)
 	}
 	if entryMethod := harness.String(entry, "method"); entryMethod != http.MethodPut {
 		t.Fatalf("upgrade entry method = %q, want PUT", entryMethod)
