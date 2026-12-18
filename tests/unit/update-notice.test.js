@@ -1,7 +1,7 @@
-// APPSTORE-TC-168 from the window side: after the catalogue sync the first page
-// read carries the update available and its target version — no action, no
-// "check for updates" entry. An application on the offered package carries
-// neither (APPSTORE-AC-78, APPSTORE-C-80, KOSD-C-32, KOSD-C-13).
+// APPSTORE-C-80 and APPSTORE-C-86 from the window side: after the catalogue
+// sync the first page read already carries the update available and its target
+// version, with no upgrade entry, no "check for updates" entry and no write
+// (APPSTORE-AC-78, APPSTORE-C-80, KOSD-C-32, KOSD-C-13).
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -21,6 +21,7 @@ import {
 
 const consoleOrigin = "https://console.example.test";
 const pagePath = consoleOrigin + "/api/v1/pages/app-center";
+const guidance = "窗口仅供查看；请在控制台页面进行程序管理";
 
 function address() {
   return (
@@ -63,30 +64,26 @@ const current = {
   update: { available: false, installedDigest: "sha256:2222" },
 };
 
-// mountNodes are the elements the host hands the window by id. The window
-// renders into these nodes, so a case reads them rather than the document root:
-// `fakeDocument` keeps the id'd nodes beside the root, not inside it, so a
-// search from `documentElement` would find nothing whatever the page rendered.
 function mountNodes() {
   return {
     status: fakeElement("p"),
     entries: fakeElement("ul"),
     "entries-empty": fakeElement("p"),
+    "entries-no-match": fakeElement("p"),
     installed: fakeElement("ul"),
     "installed-empty": fakeElement("p"),
     detail: fakeElement("div"),
     application: fakeElement("div"),
-    install: fakeElement("div"),
   };
 }
 
 // checkEntries collects every button of every mount node whose label offers to
-// check, refresh or sync the catalogue. Searching the mount nodes is what makes
-// the absence below an observation of the rendered page.
+// check, refresh, sync, upgrade or install. Searching the mount nodes is what
+// makes the absence below an observation of the rendered page.
 function checkEntries(mounts) {
   return Object.values(mounts)
     .flatMap((node) => elementsOf(node, "button"))
-    .filter((button) => /检查更新|刷新|同步/.test(button.textContent));
+    .filter((button) => /检查更新|刷新|同步|升级|安装/.test(button.textContent));
 }
 
 async function open(installed) {
@@ -100,13 +97,13 @@ async function open(installed) {
   window.deliver({
     origin: consoleOrigin,
     source: window.parent,
-    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-11-13T15:00:00Z" },
+    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-12-15T15:00:00Z" },
   });
   await settle();
   return { document, network, mounts };
 }
 
-test("更新提示__随页面读取出现且没有更高版本时不出现", async () => {
+test("更新提示__随页面读取出现且没有更高版本时不出现且没有升级入口", async () => {
   const { document, network, mounts } = await open([behind, current]);
   const list = document.getElementById("installed");
 
@@ -115,29 +112,40 @@ test("更新提示__随页面读取出现且没有更高版本时不出现", asy
   const behindRow = list.children[0].textContent;
   assert.match(behindRow, /更新可用/);
   assert.match(behindRow, /2\.0\.0/);
+  assert.match(behindRow, new RegExp(guidance));
   // The control: an application on the offered package shows no notice.
   const currentRow = list.children[1].textContent;
   assert.doesNotMatch(currentRow, /更新可用/);
   assert.doesNotMatch(currentRow, /2\.0\.0/);
+  assert.match(currentRow, new RegExp(guidance));
 
-  // The page read is the only call, and no entry asks to check, refresh or sync
-  // the catalogue (APPSTORE-C-80).
-  assert.equal(network.calls.length, 1);
-  assert.equal(network.calls[0].url, pagePath);
-  assert.deepEqual(checkEntries(mounts), [], "the page must offer no check, refresh or sync entry");
+  // The page read is the only call, and nothing asks to check, refresh, sync,
+  // upgrade or install (APPSTORE-C-80, APPSTORE-C-86).
+  assert.deepEqual(network.calls.map((call) => call.method + " " + call.url), ["GET " + pagePath]);
+  assert.deepEqual(checkEntries(mounts), [], "the window must offer no check, refresh, sync, upgrade or install entry");
   // The search is not vacuous: one such button mounted in a real node is found,
   // so the empty result above is an observation and not an artifact of where the
   // search starts.
   const stray = fakeElement("button");
-  stray.textContent = "检查更新";
-  mounts.detail.append(stray);
+  stray.textContent = "升级";
+  mounts.application.append(stray);
   assert.deepEqual(checkEntries(mounts), [stray]);
   stray.remove();
   assert.deepEqual(checkEntries(mounts), []);
 
-  // The detail repeats the same fact and still offers no check entry.
-  list.children[1].children[0].click();
+  // The detail repeats the same fact, carries the fixed guidance and offers no
+  // upgrade entry.
+  list.children[0].children[0].click();
   const panel = document.getElementById("application");
+  assert.match(panel.textContent, /更新可用/);
+  assert.match(panel.textContent, /2\.0\.0/);
+  assert.match(panel.textContent, /sha256:1111/);
+  assert.match(panel.textContent, new RegExp(guidance));
+  assert.deepEqual(elementsOf(panel, "button"), []);
+  assert.equal(buttonWith(panel, "升级"), null);
+
+  list.children[1].children[0].click();
   assert.match(panel.textContent, /无可用更新/);
   assert.equal(buttonWith(panel, "检查更新"), null);
+  assert.equal(buttonWith(panel, "升级"), null);
 });

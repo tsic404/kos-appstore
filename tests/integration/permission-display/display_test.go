@@ -17,7 +17,7 @@ import (
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
 	"github.com/tsic404/kosd/pkg/extension"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -207,8 +207,8 @@ func TestPermissionDisplay__servesTheDeclaredSetAtDetailAndConfirmation(t *testi
 		t.Fatalf("read the app-center page = %d %v", status, body)
 	}
 	actions, _ := body["actions"].([]any)
-	if len(actions) != 2 {
-		t.Fatalf("page actions = %v, want only the install and upgrade writes", actions)
+	if len(actions) != 4 {
+		t.Fatalf("page actions = %v, want the four declared write entries", actions)
 	}
 	for _, raw := range actions {
 		action, _ := raw.(map[string]any)
@@ -220,16 +220,17 @@ func TestPermissionDisplay__servesTheDeclaredSetAtDetailAndConfirmation(t *testi
 		}
 	}
 
-	// The route is what carries the set: a shell wired without this product's
-	// reader cannot serve the page at all, so an unwired value never passes.
-	unwired := cluster.StartShell(t)
-	unwired.Use(installation)
-	unwiredToken := unwired.SignInOwner(t, ownerName, ownerPass)
-	status, body = unwired.Call(t, http.MethodGet, "/api/v1/pages/"+appcenter.PageID, nil, unwiredToken)
-	if status == http.StatusOK {
-		t.Fatalf("the page rendered without the product route: %v", body)
+	// The production assembly registers the app-center reader itself, so a
+	// shell without a test-supplied product route still serves the page. The
+	// read carries the declared write entries and no permission grant entry.
+	production := cluster.StartShell(t)
+	production.Use(installation)
+	productionToken := production.SignInOwner(t, ownerName, ownerPass)
+	status, body = production.Call(t, http.MethodGet, "/api/v1/pages/"+appcenter.PageID, nil, productionToken)
+	if status != http.StatusOK {
+		t.Fatalf("the production assembly served the app-center page as %d %v", status, body)
 	}
-	if code := harness.String(body, "error", "code"); code != "capability_missing" && code != "internal" {
-		t.Fatalf("unwired page read = %d %v, want the source refused", status, body)
+	if actions, _ := body["actions"].([]any); len(actions) != 4 {
+		t.Fatalf("production page actions = %v, want the four declared write entries", actions)
 	}
 }

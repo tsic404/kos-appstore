@@ -87,23 +87,36 @@ h2 {
   color: #b3261e;
 }
 
-.detail dl {
+.entry p.read-only {
+  margin-top: 6px;
+  color: var(--accent);
+}
+
+.detail dl,
+.application dl,
+.update dl {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 8px 16px;
   margin: 0;
 }
 
-.detail dt {
+.detail dt,
+.application dt,
+.update dt {
   color: var(--muted);
 }
 
-.detail dd {
+.detail dd,
+.application dd,
+.update dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.fields {
+.fields,
+.permission-names,
+.conditions {
   margin: 0;
   padding-left: 18px;
 }
@@ -112,10 +125,16 @@ h2 {
   color: var(--muted);
 }
 
-.detail .note {
+.detail .note,
+.application .note {
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.application .read-only {
+  margin: 12px 0 0;
+  color: var(--accent);
 }
 
 button {
@@ -128,105 +147,9 @@ button {
   cursor: pointer;
 }
 
-button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.install {
-  margin-top: 24px;
-}
-
-.install h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-}
-
-.field {
-  display: grid;
-  gap: 4px;
-  margin: 12px 0;
-}
-
-.field label {
-  font-weight: 600;
-}
-
-.field .hint {
-  margin-left: 8px;
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.field input,
-.field select {
-  max-width: 320px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: Canvas;
-  color: inherit;
-  font: inherit;
-}
-
-.field [aria-invalid="true"] {
-  border-color: #b3261e;
-}
-
-.sensitive-state {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.error {
-  margin: 12px 0 0;
-  color: #b3261e;
-}
-
-.preview,
-.result {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.plan-class h4 {
-  margin: 12px 0 4px;
-  font-size: 13px;
-}
-
-.permission-names,
-.preview-objects,
-.preview-updates,
-.preview-deletes,
-.created-objects,
-.plan-warnings,
-.changes,
-.config-values {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.config-name {
-  color: var(--muted);
-}
-
-.config-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.permissions h3 {
-  margin: 16px 0 4px;
-  font-size: 13px;
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .application {
@@ -234,31 +157,13 @@ button.primary {
   border-top: 1px solid var(--border);
 }
 
-.application dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 8px 16px;
-  margin: 0;
-}
-
-.application dt {
-  color: var(--muted);
-}
-
-.application dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.update,
-.refusal {
+.update {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
 
-.update h3,
-.refusal h3 {
+.update h3 {
   margin: 0 0 8px;
   font-size: 15px;
 }
@@ -267,23 +172,6 @@ button.primary {
   margin: 0;
   color: var(--accent);
   font-weight: 600;
-}
-
-.conditions,
-.render-changes,
-.irreversible-items,
-.migrations {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.application button {
-  margin-top: 16px;
-}
-
-.refusal .irreversible {
-  margin: 0 0 4px;
-  color: #b3261e;
 }
 
 .filters {
@@ -316,43 +204,12 @@ button.primary {
   gap: 6px;
 }
 
-.step {
-  margin: 0 0 12px;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.install-progress,
-.upgrade-result {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.install-progress h3,
-.upgrade-result h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-}
-
-.upgrade-result dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 8px 16px;
-  margin: 0;
-}
-
-.upgrade-result dt {
+.instance-versions {
   color: var(--muted);
 }
 
-.upgrade-result dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 /* The window's minimum width is 880px; below that the two-column layout would
-   push the detail and its confirmation out of reach (DASH-C-80). */
+   push the detail out of reach (DASH-C-80). */
 @media (max-width: 899px) {
   .layout {
     grid-template-columns: 1fr;
@@ -361,7 +218,7 @@ button.primary {
 
   .detail dl,
   .application dl,
-  .upgrade-result dl {
+  .update dl {
     grid-template-columns: 1fr;
   }
 

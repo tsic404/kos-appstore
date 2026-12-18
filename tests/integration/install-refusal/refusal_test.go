@@ -15,7 +15,7 @@ import (
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
 	"github.com/tsic404/kosd/pkg/extension"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -163,8 +163,8 @@ func TestInstallRefusal__listsMissingCapabilitiesAndRejectsOutOfRangeConfig(t *t
 	if title := harness.String(page, "title"); title == "" {
 		t.Fatalf("page = %v, want a title", page)
 	}
-	if actions, _ := page["actions"].([]any); len(actions) != 2 {
-		t.Fatalf("page = %v, want the install and upgrade entries", page)
+	if actions, _ := page["actions"].([]any); len(actions) != 4 {
+		t.Fatalf("page = %v, want the install, upgrade, rollback and uninstall entries", page)
 	}
 
 	// The served page lays the install form out of the entry's config structure:

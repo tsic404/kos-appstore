@@ -3,10 +3,13 @@ package appcenter
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/tsic404/kos-sdk/manifest"
 	"github.com/tsic404/kosd/pkg/extension"
+	"github.com/tsic404/kosd/pkg/write"
 )
 
 // TestPageCarriesTheInstallAndUpgradeEntries checks the app-center page: the two
@@ -29,16 +32,30 @@ func TestPageCarriesTheInstallAndUpgradeEntries(t *testing.T) {
 	for _, action := range page.Actions {
 		actions[action.ID] = action
 	}
-	for id, method := range map[string]string{
-		InstallAction: http.MethodPost,
-		UpgradeAction: http.MethodPut,
+	for id, want := range map[string]struct {
+		method string
+		path   string
+		roles  []string
+	}{
+		InstallAction:   {http.MethodPost, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		UpgradeAction:   {http.MethodPut, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		RollbackAction:  {http.MethodPost, ActionRequestPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		UninstallAction: {http.MethodDelete, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
 	} {
 		action, found := actions[id]
 		if !found {
 			t.Fatalf("page declares no %s action: %+v", id, page.Actions)
 		}
-		if action.Method != method || action.Path != ApplicationPath {
-			t.Errorf("%s action = %s %s, want %s %s", id, action.Method, action.Path, method, ApplicationPath)
+		if action.Method != want.method || action.Path != want.path {
+			t.Errorf("%s action = %s %s, want %s %s", id, action.Method, action.Path, want.method, want.path)
+		}
+		// C-84 fixes the exact role set; the legacy single-role key stays absent
+		// (KOSD-C-18).
+		if action.RequiredRole != "" {
+			t.Errorf("%s action legacy required role = %q, want none", id, action.RequiredRole)
+		}
+		if !slices.Equal(action.RequiredRoles, want.roles) {
+			t.Errorf("%s action required roles = %v, want %v", id, action.RequiredRoles, want.roles)
 		}
 	}
 	items := map[string]extension.PageItem{}
@@ -83,8 +100,19 @@ func TestAppSatisfiesTheRequiredManifestSet(t *testing.T) {
 	if app.Icon != IconAsset {
 		t.Fatalf("icon = %q, want the package asset %q", app.Icon, IconAsset)
 	}
-	if app.Entry != AppOrigin {
-		t.Fatalf("entry = %q, want the app's own origin %q", app.Entry, AppOrigin)
+	entry, entryErr := url.Parse(app.Entry)
+	if entryErr != nil {
+		t.Fatalf("entry = %q is not a URL: %v", app.Entry, entryErr)
+	}
+	origin, originErr := url.Parse(AppOrigin)
+	if originErr != nil {
+		t.Fatalf("app origin = %q is not a URL: %v", AppOrigin, originErr)
+	}
+	if entry.Scheme != "https" || entry.Host != origin.Host {
+		t.Fatalf("entry = %q, want the window's own HTTPS origin %q", app.Entry, AppOrigin)
+	}
+	if entry.Path != "/assets/index.html" {
+		t.Fatalf("entry path = %q, want the package's window document /assets/index.html", entry.Path)
 	}
 	if app.Backend != nil || len(app.DeepLinks) != 0 {
 		t.Fatalf("app = %+v, want a UI-only app without deep links", app)

@@ -72,16 +72,31 @@ expect() {
     "$(grep -E "$pattern" "$tmp/log" | head -1 | sed 's/^[[:space:]]*//')"
 }
 
-# A threshold above the measurement must fail the gate on that measurement.
-expect "a threshold above the node measurement" 1 \
-  'node lines: [0-9]+/[0-9]+ \([0-9.]+%\), gate 95%' \
-  env COVERAGE_MIN=95 bash hack/coverage.sh node-check "$node_report"
+# A threshold above the measurement must fail the gate on that measurement. The
+# suite's measurement moves, so derive the next whole percentage above it
+# instead of pinning a number a better-covered suite would outgrow.
+read -r covered total <<<"$(bash hack/coverage.sh node-report "$node_report" | sed -n 's/^node lines: \([0-9]*\)\/\([0-9]*\)$/\1 \2/p')"
+measured=$(( 100 * covered / total ))
+# At 100% no whole-percentage threshold sits above the measurement, so the two
+# refusal cases below only run while a higher threshold exists; the acceptance
+# case above still proves the measurement itself passes.
+if [ "$measured" -lt 100 ]; then
+  above=$(( measured + 1 ))
+  expect "a threshold above the node measurement" 1 \
+    "node lines: [0-9]+/[0-9]+ \([0-9.]+%\), gate ${above}%" \
+    env COVERAGE_MIN=$above bash hack/coverage.sh node-check "$node_report"
+  # The threshold is a decimal whole percentage: 100 is compared as 100, and a
+  # leading zero is refused instead of read as octal (`0100` would gate at 64%).
+  expect "a threshold of 100 above the measurement" 1 \
+    'node lines: [0-9]+/[0-9]+ \([0-9.]+%\), gate 100%' \
+    env COVERAGE_MIN=100 bash hack/coverage.sh node-check "$node_report"
+else
+  printf 'ok    %-58s skipped  %s\n' "a threshold above the node measurement" \
+    "the measurement is already 100%"
+  printf 'ok    %-58s skipped  %s\n' "a threshold of 100 above the measurement" \
+    "the measurement is already 100%"
+fi
 
-# The threshold is a decimal whole percentage: 100 is compared as 100, and a
-# leading zero is refused instead of read as octal (`0100` would gate at 64%).
-expect "a threshold of 100 above the measurement" 1 \
-  'node lines: [0-9]+/[0-9]+ \([0-9.]+%\), gate 100%' \
-  env COVERAGE_MIN=100 bash hack/coverage.sh node-check "$node_report"
 expect "a threshold written with a leading zero" 2 \
   "COVERAGE_MIN must be a whole percentage in decimal, got '0100'" \
   env COVERAGE_MIN=0100 bash hack/coverage.sh node-check "$node_report"

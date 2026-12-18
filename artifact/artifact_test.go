@@ -6,6 +6,8 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/tsic404/kos-sdk/packaging"
@@ -154,7 +156,8 @@ func TestPackedManifestParsesInTheKernel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build the package: %v", err)
 	}
-	manifestJSON, found := entries(t, archive)[packaging.ManifestEntry]
+	carried := entries(t, archive)
+	manifestJSON, found := carried[packaging.ManifestEntry]
 	if !found {
 		t.Fatalf("archive carries no %s", packaging.ManifestEntry)
 	}
@@ -198,5 +201,27 @@ func TestPackedManifestParsesInTheKernel(t *testing.T) {
 	}
 	if len(declared.Contributions.Apps) != 1 || declared.Contributions.Apps[0].ID != appcenter.AppID {
 		t.Fatalf("apps = %+v, want %q", declared.Contributions.Apps, appcenter.AppID)
+	}
+	window := declared.Contributions.Apps[0]
+	entry, entryErr := url.Parse(window.Entry)
+	if entryErr != nil {
+		t.Fatalf("app entry = %q is not a URL: %v", window.Entry, entryErr)
+	}
+	origin, originErr := url.Parse(appcenter.AppOrigin)
+	if originErr != nil {
+		t.Fatalf("app origin = %q is not a URL: %v", appcenter.AppOrigin, originErr)
+	}
+	if entry.Scheme != "https" || entry.Host != origin.Host {
+		t.Fatalf("app entry = %q, want the window's own HTTPS origin %q", window.Entry, appcenter.AppOrigin)
+	}
+	if entry.Path != "/assets/index.html" {
+		t.Fatalf("app entry path = %q, want /assets/index.html", entry.Path)
+	}
+	assetPath := strings.TrimPrefix(entry.Path, "/")
+	if assetPath != packaging.AssetPrefix+"index.html" {
+		t.Fatalf("entry path %q does not name a package asset", assetPath)
+	}
+	if _, found := carried[assetPath]; !found {
+		t.Fatalf("archive carries no packaged window document %q", assetPath)
 	}
 }

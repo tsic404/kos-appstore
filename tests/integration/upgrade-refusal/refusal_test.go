@@ -23,7 +23,7 @@ import (
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/state"
 	"github.com/tsic404/kosd/pkg/write"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -310,8 +310,8 @@ func TestUpgradeRefusal__namesTheIrreversibleItemAndOffersNoBypass(t *testing.T)
 			t.Fatalf("the page declares a confirmation path: %+v", action)
 		}
 	}
-	if actions := len(appcenter.Page().Actions); actions != 2 {
-		t.Fatalf("page actions = %d, want only the install and upgrade entries", actions)
+	if actions := len(appcenter.Page().Actions); actions != 4 {
+		t.Fatalf("page actions = %d, want the four declared write entries", actions)
 	}
 
 	// Repeated rounds keep the refusal: nothing applies the refused target.

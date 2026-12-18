@@ -8,7 +8,7 @@ package upgradeprogress
 import (
 	"context"
 	"net/http"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +21,7 @@ import (
 	"github.com/tsic404/kosd/pkg/extension"
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/write"
-	"github.com/tsic404/kosd/tests/acceptance/harness"
+	"github.com/tsic404/kosd/tests/integration/harness"
 
 	"github.com/tsic404/kos-appstore/appcenter"
 	"github.com/tsic404/kos-appstore/declaration"
@@ -237,19 +237,21 @@ func equalConditions(left, right map[string]string) bool {
 }
 
 // assertNoTaskState asserts the item carries no second progress state: only the
-// application object's own facts and the catalogue update.
+// application object's own facts, the program-management baselines and the
+// catalogue update.
 func assertNoTaskState(t *testing.T, served map[string]any) {
 	t.Helper()
-	allowed := []string{"namespace", "name", "definition", "phase", "health", "conditions", "update"}
-	keys := make([]string, 0, len(served))
-	for key := range served {
-		keys = append(keys, key)
+	allowed := map[string]bool{
+		"namespace": true, "name": true, "definition": true, "phase": true,
+		"health": true, "conditions": true, "update": true,
+		"currentDigest": true, "currentVersion": true,
+		"previousDigest": true, "previousVersion": true,
+		"rollback": true, "uninstall": true, "links": true,
 	}
-	slices.Sort(keys)
-	expected := append([]string(nil), allowed...)
-	slices.Sort(expected)
-	if !slices.Equal(keys, expected) {
-		t.Fatalf("installed item carries %v, want only %v", keys, expected)
+	for key := range served {
+		if !allowed[key] {
+			t.Fatalf("installed item carries %q, want only the application's own facts", key)
+		}
 	}
 	if items := len(appcenter.Page().Items); items != 3 {
 		t.Fatalf("page items = %d, want only the entries, installed and upgrades reads", items)
@@ -279,9 +281,10 @@ func TestUpgradeProgress__isTheApplicationObjectPhaseAndConditions(t *testing.T)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
 	artifacts := extension.MemoryArtifacts{}
+	first := definition(t, "1.0.0", "one", nil)
 	shell.Use(cluster.InstallPackageWith(t, component, shipped(t), artifacts, shell.Retention()))
 	shell.Use(cluster.InstallPackageWith(t, sourceName,
-		offering(definition(t, "1.0.0", "one", nil)), artifacts, shell.Retention()))
+		offering(first), artifacts, shell.Retention()))
 	shell.SyncCatalogue(t)
 	stampAttribution(t, cluster)
 
@@ -318,6 +321,16 @@ func TestUpgradeProgress__isTheApplicationObjectPhaseAndConditions(t *testing.T)
 	}
 	if version := downstreamVersion(t, cluster); version != "two" {
 		t.Fatalf("downstream version = %q, want the upgraded %q", version, "two")
+	}
+	// The program-management row carries the baseline the upgrade replaced, so
+	// the rollback entry has the target the control plane stored (KOSD-C-120,
+	// APPSTORE-C-84).
+	if previous := harness.String(settled, "previousDigest"); previous != first.Package.Digest {
+		t.Fatalf("previous digest = %q, want the replaced baseline %q", previous, first.Package.Digest)
+	}
+	links, _ := settled["links"].(map[string]any)
+	if path := harness.String(links, "rollbackPreflight"); !strings.Contains(path, appName) {
+		t.Fatalf("rollback preflight link = %q, want the instance's read", path)
 	}
 
 	// A target whose upgrade hook fails is rolled back. The page shows the

@@ -1,8 +1,8 @@
-// APPSTORE-TC-164 from the window side: the installed list and the upgrade
-// entry render exactly the applications the reader served for the reading
-// session — the window neither adds nor filters one — while the catalogue entry
-// list is the same for every identity, because an entry is not an application
-// (APPSTORE-AC-76, APPSTORE-C-78, KOSD-C-59).
+// APPSTORE-C-78 and APPSTORE-C-86 from the window side: the installed list
+// renders exactly the applications the reader served for the reading token —
+// the window neither adds nor filters one — while the catalogue entry list is
+// the same for every identity, because an entry is not an application
+// (APPSTORE-AC-76, APPSTORE-C-78, KOSD-C-59, KOSD-C-85).
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,17 +10,19 @@ import test from "node:test";
 import { createAppCenter } from "../../assets/app.js";
 import {
   appCenterPage,
-  buttonWith,
+  elementsOf,
   fakeDocument,
   fakeElement,
   fakeFetch,
   fakeIntervals,
   fakeWindow,
+  installedRow,
   settle,
 } from "./harness.js";
 
 const consoleOrigin = "https://console.example.test";
 const pagePath = consoleOrigin + "/api/v1/pages/app-center";
+const guidance = "窗口仅供查看；请在控制台页面进行程序管理";
 
 function address() {
   return (
@@ -30,7 +32,7 @@ function address() {
 }
 
 // web is the entry every identity reads; an entry is not an application, so
-// the entries list does not depend on the session (APPSTORE-C-78).
+// the entries list does not depend on the reading identity (APPSTORE-C-78).
 const web = {
   source: "kos-appstore",
   id: "web",
@@ -44,12 +46,9 @@ const web = {
   config: [],
 };
 
-// latest is the update an application on the offered package carries.
 const latest = { available: false };
-// offered is the update an application behind the catalogue carries.
 const offered = { available: true, version: "2.0.0", digest: "sha256:2222", installedDigest: "sha256:1111" };
 
-// application builds one served installed item the way the reader renders it.
 function application(name, update) {
   return {
     namespace: "default",
@@ -62,42 +61,47 @@ function application(name, update) {
   };
 }
 
-// open mounts the window against one page answer: what the reader serves for
-// one identity is the whole input, so the rendered list is a fact about the
-// reader, not a second judgement in the window.
+// open mounts the window against one page answer with row-wise judgements that
+// even claim a writable entry; the window must still render read-only rows and
+// offer no entry or write (APPSTORE-C-86).
 async function open(installed) {
+  const rows = installed.map((value) =>
+    installedRow(value, {
+      writable: true,
+      entry: { method: "PUT", path: "/api/v1/resources/Application" },
+    }),
+  );
   const document = fakeDocument({
     status: fakeElement("p"),
     entries: fakeElement("ul"),
     "entries-empty": fakeElement("p"),
+    "entries-no-match": fakeElement("p"),
     installed: fakeElement("ul"),
     "installed-empty": fakeElement("p"),
     detail: fakeElement("div"),
     application: fakeElement("div"),
-    install: fakeElement("div"),
   });
   const window = fakeWindow(address());
   const network = fakeFetch({
-    ["GET " + pagePath]: { status: 200, body: appCenterPage([web], undefined, installed) },
+    ["GET " + pagePath]: { status: 200, body: appCenterPage([web], undefined, installed, [], rows) },
   });
   createAppCenter({ document, window, fetch: network.fetch, setInterval: fakeIntervals().setInterval }).start();
   window.deliver({
     origin: consoleOrigin,
     source: window.parent,
-    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-11-13T15:00:00Z" },
+    data: { type: "init", token: "window-token", theme: "dark", capabilities: [], expiresAt: "2026-12-15T15:00:00Z" },
   });
   await settle();
   return { document, network };
 }
 
-// installedNames returns the application names one rendered list carries.
 function installedNames(document) {
   return document
     .getElementById("installed")
     .children.map((item) => item.children[0].children[0].textContent.trim());
 }
 
-test("可见性__已安装列表只含会话可见应用且四种身份的条目列表相同", async () => {
+test("可见性__已安装列表只含令牌可见应用且四种身份条目列表相同并保持只读", async () => {
   // The owner sees every application; the unlisted member only its own; the
   // listed member two; the guest the application open to guests (KOSD-C-59).
   const owner = await open([application("mine", offered), application("shared", latest), application("open", latest)]);
@@ -125,10 +129,15 @@ test("可见性__已安装列表只含会话可见应用且四种身份的条目
     assert.deepEqual(network.calls.map((call) => call.method + " " + call.url), ["GET " + pagePath]);
   }
 
-  // The upgrade entry appears exactly where the reader offered an update.
-  const applicationPanel = owner.document.getElementById("application");
-  owner.document.getElementById("installed").children[0].children[0].click();
-  assert.ok(buttonWith(applicationPanel, "升级"));
-  owner.document.getElementById("installed").children[1].children[0].click();
-  assert.equal(buttonWith(applicationPanel, "升级"), null);
+  // Every row is read-only with the fixed guidance and no write entry, even
+  // though the projection carried a writable entry.
+  const ownerList = owner.document.getElementById("installed");
+  for (const item of ownerList.children) {
+    assert.match(item.textContent, new RegExp(guidance));
+    assert.equal(elementsOf(item, "button").length, 1, "the row's only button selects it for reading");
+  }
+  const panel = owner.document.getElementById("application");
+  ownerList.children[0].children[0].click();
+  assert.match(panel.textContent, new RegExp(guidance));
+  assert.deepEqual(elementsOf(panel, "button"), []);
 });

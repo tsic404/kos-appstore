@@ -28,7 +28,7 @@ const (
 	// Version is the package version.
 	Version = "1.0.0"
 	// FrameworkVersion is the framework range the package targets (KOSD-C-16).
-	FrameworkVersion = ">=1.1 <2.0"
+	FrameworkVersion = ">=1.2 <2.0"
 )
 
 // Declaration returns the declaration the control plane loads (KOSD-C-18): the

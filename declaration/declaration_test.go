@@ -43,13 +43,16 @@ func TestDeclarationLoadsWithTheServedFramework(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the target framework range: %v", err)
 	}
-	for _, served := range extension.SupportedFrameworks() {
-		if constraint.Allows(served) {
-			return
-		}
+	// The page actions carry requiredRoles, so KOSD-C-16 requires a range that
+	// leaves the 1.1 projection out and admits the 1.2 one.
+	if !constraint.Allows(extension.FrameworkVersionPageActions) {
+		t.Fatalf("the target range %q does not admit the page-action framework version %q",
+			declaration.FrameworkVersion, extension.FrameworkVersionPageActions)
 	}
-	t.Fatalf("the target range %q admits no served framework version %v",
-		declaration.FrameworkVersion, extension.SupportedFrameworks())
+	if constraint.Allows("1.1") {
+		t.Fatalf("the target range %q still admits the 1.1 projection, which has no requiredRoles",
+			declaration.FrameworkVersion)
+	}
 }
 
 // TestManifestValidates checks the packed declaration through the SDK: the field
