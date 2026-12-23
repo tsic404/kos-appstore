@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tsic404/kos-sdk/manifest"
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
 	"github.com/tsic404/kosd/pkg/extension"
@@ -48,13 +47,14 @@ data:
   mode: "acceptance"
 `
 
-// definition builds one entry's definition with its digest computed from the
-// content, as C-32 requires.
-func definition(t *testing.T) v1beta1.ApplicationDefinitionSpec {
+// definition builds one entry's definition with the permissions its own spec
+// declares and its digest computed from the content, as C-32 requires.
+func definition(t *testing.T, permissions []string) v1beta1.ApplicationDefinitionSpec {
 	t.Helper()
 	spec := v1beta1.ApplicationDefinitionSpec{
-		Package:  v1beta1.PackageIdentity{Version: "1.0.0"},
-		Template: template,
+		Package:     v1beta1.PackageIdentity{Version: "1.0.0"},
+		Template:    template,
+		Permissions: permissions,
 	}
 	digest, err := app.DefinitionDigest(spec)
 	if err != nil {
@@ -67,8 +67,9 @@ func definition(t *testing.T) v1beta1.ApplicationDefinitionSpec {
 	return spec
 }
 
-// fixtureDeclaration offers both window applications from one source.
-func fixtureDeclaration(spec v1beta1.ApplicationDefinitionSpec) extension.Declaration {
+// fixtureDeclaration offers both entries from one source, each carrying its own
+// declared permission set (APPSTORE-C-77).
+func fixtureDeclaration(notified, plain v1beta1.ApplicationDefinitionSpec) extension.Declaration {
 	return extension.Declaration{
 		Identifier: extensionID,
 		Version:    "1.0.0",
@@ -77,8 +78,8 @@ func fixtureDeclaration(spec v1beta1.ApplicationDefinitionSpec) extension.Declar
 				ID:   sourceID,
 				Sync: "pull",
 				Entries: []extension.CatalogueEntry{
-					{ID: notifyEntry, Display: extension.CatalogueDisplay{Name: "Notify"}, Definition: spec},
-					{ID: plainEntry, Display: extension.CatalogueDisplay{Name: "Plain"}, Definition: spec},
+					{ID: notifyEntry, Display: extension.CatalogueDisplay{Name: "Notify"}, Definition: notified},
+					{ID: plainEntry, Display: extension.CatalogueDisplay{Name: "Plain"}, Definition: plain},
 				},
 			}},
 		},
@@ -93,17 +94,6 @@ func shipped(t *testing.T) extension.Declaration {
 		t.Fatalf("build the appstore declaration: %v", err)
 	}
 	return declared
-}
-
-// windowApp declares one window application of the offering package. The
-// identity is the entry's, so the package declares the application that entry
-// installs (KOSD-C-73).
-func windowApp(id string, permissions []manifest.Permission) manifest.AppManifest {
-	app := appcenter.App("1.0.0")
-	app.ID = id
-	app.Name = id
-	app.Permissions = permissions
-	return app
 }
 
 // permissionNames decodes one entry's permission list.
@@ -127,21 +117,15 @@ func TestPermissionDisplay__servesTheDeclaredSetAtDetailAndConfirmation(t *testi
 	cluster := harness.Start(t)
 	artifacts := extension.MemoryArtifacts{}
 
-	// The package declares two window applications: one with notifications, one
-	// with no capability. A third declaration nothing installs must never leak.
-	apps := []manifest.AppManifest{
-		windowApp(notifyEntry, []manifest.Permission{manifest.PermissionNotifications}),
-		windowApp(plainEntry, []manifest.Permission{}),
-		windowApp("unoffered", []manifest.Permission{manifest.PermissionExternalLink}),
-	}
-	configure, bind := support.Router(cluster, apps)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
 
 	appstoreInstall := cluster.InstallPackageWith(t, "appstore", shipped(t), artifacts, shell.Retention())
 	shell.Use(appstoreInstall)
-	installation := cluster.InstallPackageWith(t, "window-source", fixtureDeclaration(definition(t)), artifacts, shell.Retention())
+	installation := cluster.InstallPackageWith(t, "window-source",
+		fixtureDeclaration(definition(t, []string{"notifications"}), definition(t, nil)), artifacts, shell.Retention())
 	shell.Use(installation)
 	shell.SyncCatalogue(t)
 
@@ -202,10 +186,7 @@ func TestPermissionDisplay__servesTheDeclaredSetAtDetailAndConfirmation(t *testi
 			t.Fatalf("the served entries value carried an undeclared capability %q: %s", name, rendered)
 		}
 	}
-	status, body := shell.Call(t, http.MethodGet, "/api/v1/pages/"+appcenter.PageID, nil, token)
-	if status != http.StatusOK {
-		t.Fatalf("read the app-center page = %d %v", status, body)
-	}
+	body := support.Page(t, shell, token, appcenter.PageID)
 	actions, _ := body["actions"].([]any)
 	if len(actions) != 4 {
 		t.Fatalf("page actions = %v, want the four declared write entries", actions)
@@ -226,11 +207,18 @@ func TestPermissionDisplay__servesTheDeclaredSetAtDetailAndConfirmation(t *testi
 	production := cluster.StartShell(t)
 	production.Use(installation)
 	productionToken := production.SignInOwner(t, ownerName, ownerPass)
-	status, body = production.Call(t, http.MethodGet, "/api/v1/pages/"+appcenter.PageID, nil, productionToken)
-	if status != http.StatusOK {
-		t.Fatalf("the production assembly served the app-center page as %d %v", status, body)
+	productionBody := support.Page(t, production, productionToken, appcenter.PageID)
+	// The production assembly serves the page and its entries on its own; the
+	// harness registers no v1 instance routes, so only the install entry is
+	// admitted and the declared permission set still comes from the definition.
+	productionActions, _ := productionBody["actions"].([]any)
+	if len(productionActions) != 1 {
+		t.Fatalf("production page actions = %v, want only the install entry", productionBody["actions"])
 	}
-	if actions, _ := body["actions"].([]any); len(actions) != 4 {
-		t.Fatalf("production page actions = %v, want the four declared write entries", actions)
+	if only, _ := productionActions[0].(map[string]any); harness.String(only, "id") != appcenter.InstallAction {
+		t.Fatalf("production page action = %v, want the install entry", productionActions[0])
+	}
+	if notified := permissionNames(t, support.Offer(t, production, productionToken, notifyEntry)); len(notified) != 1 || notified[0] != "notifications" {
+		t.Fatalf("production entry %s permissions = %v, want only notifications", notifyEntry, notified)
 	}
 }

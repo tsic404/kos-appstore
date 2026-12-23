@@ -419,15 +419,15 @@ func TestRead__stampsTheInjectedObservationTime(t *testing.T) {
 	}
 }
 
-// TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks covers
-// APPSTORE-C-84: a program-management row shows the current and previous
-// successful baselines the control plane stores, and the per-instance reads the
-// console session page uses for the rollback preview, uninstall preview and
-// change history, and only a writable row carries them.
-func TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks(t *testing.T) {
+// TestInstalledList__carriesTheCurrentAndPreviousBaselines covers APPSTORE-C-84:
+// a program-management row shows the current and previous successful baselines
+// the control plane stores, and carries no per-instance links of its own: the
+// shell binds those under the negotiated protocol (APPSTORE-C-87).
+func TestInstalledList__carriesTheCurrentAndPreviousBaselines(t *testing.T) {
 	notes := v1beta1.Application{}
 	notes.Namespace = "apps"
 	notes.Name = "notes"
+	notes.UID = "uid-notes"
 	notes.Spec.Owner = "alice"
 	notes.Spec.DefinitionRef = "web"
 	notes.Status.Phase = "Ready"
@@ -479,6 +479,9 @@ func TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks(t *
 	}
 
 	rendered := applicationNamed(t, installed, "notes")
+	if rendered.UID != "uid-notes" {
+		t.Fatalf("row uid = %q, want the authoritative application uid", rendered.UID)
+	}
 	if rendered.CurrentDigest != "sha256:current" || rendered.CurrentVersion != "2.0.0" {
 		t.Fatalf("current baseline = %q/%q, want the applied digest and its catalogue version",
 			rendered.CurrentDigest, rendered.CurrentVersion)
@@ -487,11 +490,12 @@ func TestInstalledList__carriesTheCurrentAndPreviousBaselinesAndTheReadLinks(t *
 		t.Fatalf("previous baseline = %q/%q, want the stored digest without an offered version",
 			rendered.PreviousDigest, rendered.PreviousVersion)
 	}
-	if rendered.Links == nil ||
-		rendered.Links.RollbackPreflight != "/api/v1/instances/apps/notes/rollback-preflight" ||
-		rendered.Links.UninstallPreflight != "/api/v1/instances/apps/notes/uninstall-preflight" ||
-		rendered.Links.Changes != "/api/v1/instances/apps/notes/changes" {
-		t.Fatalf("links = %+v, want the per-instance reads on a writable row", rendered.Links)
+	encoded, err := json.Marshal(rendered)
+	if err != nil {
+		t.Fatalf("marshal the row: %v", err)
+	}
+	if strings.Contains(string(encoded), `"links"`) {
+		t.Fatalf("the domain reading carries links: %s", encoded)
 	}
 
 	legacyRendered := applicationNamed(t, installed, "legacy")
@@ -544,11 +548,11 @@ func TestInstalledRows__keepAReadOnlySessionWithoutAModificationEntry(t *testing
 	}
 }
 
-// TestInstalledLinks__followTheInstanceWriteJudgement covers APPSTORE-C-84's
-// link rule: only a row the session may write carries the per-instance reads.
-// A listed Member and a Guest keep their readable fields, writable false and
-// the reason, and their serialized row carries no links key at all.
-func TestInstalledLinks__followTheInstanceWriteJudgement(t *testing.T) {
+// TestInstalledRows__followTheInstanceWriteJudgement covers KOSD-C-53's
+// row-wise write judgement: a listed Member and a Guest keep their readable
+// fields, writable false and the reason, while the Owner and the owning Member
+// keep a writable row. The domain reading carries no links for any of them.
+func TestInstalledRows__followTheInstanceWriteJudgement(t *testing.T) {
 	notes := v1beta1.Application{}
 	notes.Namespace = "apps"
 	notes.Name = "notes"
@@ -609,27 +613,59 @@ func TestInstalledLinks__followTheInstanceWriteJudgement(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal the row: %v", err)
 			}
-			if tc.writable {
-				if rendered.Links == nil || rowValue.Links == nil {
-					t.Fatalf("writable row lost its links: %+v", rendered)
-				}
-				if rendered.Links.RollbackPreflight != "/api/v1/instances/apps/notes/rollback-preflight" ||
-					rendered.Links.UninstallPreflight != "/api/v1/instances/apps/notes/uninstall-preflight" ||
-					rendered.Links.Changes != "/api/v1/instances/apps/notes/changes" {
-					t.Fatalf("links = %+v, want the whole per-instance group", rendered.Links)
-				}
-				if !strings.Contains(string(encoded), `"links"`) {
-					t.Fatalf("writable row encoding carries no links key: %s", encoded)
-				}
-				return
-			}
-			if rendered.Links != nil || rowValue.Links != nil {
-				t.Fatalf("read-only row carries links: %+v", rendered.Links)
-			}
 			if strings.Contains(string(encoded), `"links"`) {
-				t.Fatalf("read-only row encoding carries a links key: %s", encoded)
+				t.Fatalf("the domain reading carries a links key: %s", encoded)
+			}
+			if rowValue.Name != rendered.Name || rowValue.Namespace != rendered.Namespace {
+				t.Fatalf("row value = %+v, want the same visible instance as %+v", rowValue, rendered)
 			}
 		})
+	}
+}
+
+// TestInstalledRows__undecidableWriteRightIsNotAPermissionRefusal covers
+// KOSD-C-53's three write states in the domain reading: when the write rule
+// cannot read a target's ownership, the row says the right cannot be confirmed
+// rather than reporting a permission refusal, while the Owner's row stays
+// writable.
+func TestInstalledRows__undecidableWriteRightIsNotAPermissionRefusal(t *testing.T) {
+	owned := v1beta1.Application{}
+	owned.Namespace = "apps"
+	owned.Name = "shared"
+	owned.UID = "uid-shared"
+	owned.Spec.Owner = "alice"
+	owned.Spec.DefinitionRef = "web"
+	owned.Spec.Volumes = []string{"data"}
+	owned.Status.Phase = "Ready"
+
+	client := projectionClient(t, applicationObject(t, owned))
+	client.PrependReactor("get", "volumes", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("the cluster read failed")
+	})
+	reader := installedReader(t, client, extension.CatalogueEntry{
+		ID: "web", Display: extension.CatalogueDisplay{Name: "Web"},
+		Definition: v1beta1.ApplicationDefinitionSpec{
+			Package: v1beta1.PackageIdentity{Version: "1.0.0", Digest: "sha256:web"},
+		},
+	})
+
+	member, failure := reader.Read(context.Background(), identity.Session{Username: "alice", Role: write.RoleMember},
+		extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+	if failure != nil {
+		t.Fatalf("member read: %v", failure)
+	}
+	memberRow := member.Rows[0]
+	if memberRow.Writable || memberRow.Reason != "暂无法确认目标写权限" {
+		t.Fatalf("member row = %+v, want an undecidable write right", memberRow)
+	}
+
+	owner, failure := reader.Read(context.Background(), identity.Session{Username: "root", Role: write.RoleOwner},
+		extension.PageItem{ID: InstalledItem, Reference: InstalledRef})
+	if failure != nil {
+		t.Fatalf("owner read: %v", failure)
+	}
+	if !owner.Rows[0].Writable || owner.Rows[0].Reason != "" {
+		t.Fatalf("owner row = %+v, want the Owner's settled write right", owner.Rows[0])
 	}
 }
 

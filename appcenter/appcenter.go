@@ -37,12 +37,11 @@ const (
 	EntriesRef   = Identifier + "/entries"
 	InstalledRef = Identifier + "/installed"
 	UpgradesRef  = Identifier + "/upgrades"
-	// ApplicationPath is the control-plane write installing, upgrading and
-	// uninstalling one application.
+	// ApplicationPath is the control-plane create the install entry submits
+	// (APPSTORE-C-76). The instance operations are not writes to this path:
+	// they are bound per instance under the preview-confirm-v1 protocol
+	// (APPSTORE-C-84, APPSTORE-C-87).
 	ApplicationPath = "/api/v1/resources/Application"
-	// ActionRequestPath is the control-plane action request the rollback
-	// confirmation travels through (KOSD-C-120).
-	ActionRequestPath = "/api/v1/action-requests"
 )
 
 // The window application the package contributes (KOSD-C-73).
@@ -72,12 +71,16 @@ const (
 // signed-in role, because which applications appear is the application's
 // visibility, not the reader's role (KOSD-C-59, KOSD-F-8); the per-row writer
 // judgement and the links are judged for the session and the instance
-// (APPSTORE-C-84), and every write is enforced by the control plane.
+// (APPSTORE-C-84), and every write is enforced by the control plane. The page
+// declares the preview-confirm-v1 instance action protocol: the three instance
+// actions share the framework's admission route and each instance row carries
+// its own bound preflight and confirmation paths (APPSTORE-C-87).
 func Page() extension.Page {
 	return extension.Page{
-		ID:       PageID,
-		Title:    "应用中心",
-		Location: "panel",
+		ID:                     PageID,
+		Title:                  "应用中心",
+		Location:               "panel",
+		InstanceActionProtocol: instanceActionProtocol(),
 		// Empty admits every signed-in role (KOSD-C-59).
 		RequiredRole: "",
 		Items: []extension.PageItem{
@@ -90,18 +93,45 @@ func Page() extension.Page {
 			// readable by every signed-in role, while only Owner and Member are
 			// admitted to write (KOSD-C-18, KOSD-C-53).
 			{ID: InstallAction, Method: http.MethodPost, Path: ApplicationPath,
-				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-			// The three instance operations are writes the session submits
-			// through its own authorization: the row-wise judgement keeps the
-			// entry off a row the session may not write (KOSD-C-53,
-			// APPSTORE-C-84).
-			{ID: UpgradeAction, Method: http.MethodPut, Path: ApplicationPath,
-				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-			{ID: RollbackAction, Method: http.MethodPost, Path: ActionRequestPath,
-				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-			{ID: UninstallAction, Method: http.MethodDelete, Path: ApplicationPath,
-				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember), HasRequiredRoles: true},
+			// The three instance operations are admission declarations, not
+			// submission targets: the shell binds each instance row to its own
+			// preflight and confirmation route (APPSTORE-C-84, APPSTORE-C-87).
+			{ID: UpgradeAction, Method: http.MethodPost, Path: extension.InstanceActionGenericPath,
+				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember), HasRequiredRoles: true},
+			{ID: RollbackAction, Method: http.MethodPost, Path: extension.InstanceActionGenericPath,
+				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember), HasRequiredRoles: true},
+			{ID: UninstallAction, Method: http.MethodPost, Path: extension.InstanceActionGenericPath,
+				RequiredRoles: extension.ActionRoles(write.RoleOwner, write.RoleMember), HasRequiredRoles: true},
 		},
+	}
+}
+
+// instanceActionProtocol declares the six preview-confirm-v1 routes of the
+// three instance actions (APPSTORE-C-84, APPSTORE-C-87). The paths are the
+// protocol's prototypes with the literal {ns} and {name} segments; the shell
+// binds one target's encoded segments into each row entry.
+func instanceActionProtocol() *extension.InstanceActionProtocol {
+	entries := make(map[string]extension.InstanceActionEntry, 3)
+	for _, action := range []string{
+		extension.InstanceActionUpgrade,
+		extension.InstanceActionRollback,
+		extension.InstanceActionUninstall,
+	} {
+		entries[action] = extension.InstanceActionEntry{
+			Preflight: extension.InstanceActionStep{
+				Method: http.MethodPost,
+				Path:   extension.InstanceActionPrototypePath(action, "preflight"),
+			},
+			Confirmation: extension.InstanceActionStep{
+				Method: http.MethodPost,
+				Path:   extension.InstanceActionPrototypePath(action, "confirmation"),
+			},
+		}
+	}
+	return &extension.InstanceActionProtocol{
+		Version: extension.InstanceActionProtocolVersion,
+		Entries: entries,
 	}
 }
 

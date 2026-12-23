@@ -38,9 +38,9 @@ func TestPageCarriesTheInstallAndUpgradeEntries(t *testing.T) {
 		roles  []string
 	}{
 		InstallAction:   {http.MethodPost, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-		UpgradeAction:   {http.MethodPut, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-		RollbackAction:  {http.MethodPost, ActionRequestPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
-		UninstallAction: {http.MethodDelete, ApplicationPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		UpgradeAction:   {http.MethodPost, extension.InstanceActionGenericPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		RollbackAction:  {http.MethodPost, extension.InstanceActionGenericPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
+		UninstallAction: {http.MethodPost, extension.InstanceActionGenericPath, extension.ActionRoles(write.RoleOwner, write.RoleMember)},
 	} {
 		action, found := actions[id]
 		if !found {
@@ -76,6 +76,38 @@ func TestPageCarriesTheInstallAndUpgradeEntries(t *testing.T) {
 		}
 		if item.Action != actionID {
 			t.Errorf("item %s action = %q, want %q", itemID, item.Action, actionID)
+		}
+	}
+}
+
+// TestPageDeclaresTheInstanceActionProtocol checks the page declares the
+// preview-confirm-v1 protocol and the three same-ID instance actions the
+// readiness check requires (APPSTORE-C-84, APPSTORE-C-87).
+func TestPageDeclaresTheInstanceActionProtocol(t *testing.T) {
+	page := Page()
+	protocol, problems := extension.DeclaredInstanceActionProtocol(page)
+	if len(problems) > 0 {
+		t.Fatalf("page instance action declaration problems = %v", problems)
+	}
+	if protocol.Version != extension.InstanceActionProtocolVersion {
+		t.Fatalf("protocol version = %q, want %q", protocol.Version, extension.InstanceActionProtocolVersion)
+	}
+	for _, action := range []string{
+		extension.InstanceActionUpgrade,
+		extension.InstanceActionRollback,
+		extension.InstanceActionUninstall,
+	} {
+		entry, declared := protocol.Entries[action]
+		if !declared {
+			t.Fatalf("protocol entries = %v, want %q declared", protocol.Entries, action)
+		}
+		if entry.Preflight.Method != http.MethodPost ||
+			entry.Preflight.Path != extension.InstanceActionPrototypePath(action, "preflight") {
+			t.Errorf("%s preflight = %+v, want the C-84 prototype route", action, entry.Preflight)
+		}
+		if entry.Confirmation.Method != http.MethodPost ||
+			entry.Confirmation.Path != extension.InstanceActionPrototypePath(action, "confirmation") {
+			t.Errorf("%s confirmation = %+v, want the C-84 prototype route", action, entry.Confirmation)
 		}
 	}
 }

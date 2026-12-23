@@ -19,6 +19,7 @@ import (
 	"github.com/tsic404/kosd/api"
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
+	"github.com/tsic404/kosd/pkg/controlplane"
 	"github.com/tsic404/kosd/pkg/extension"
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/write"
@@ -131,6 +132,42 @@ func updateOf(t *testing.T, application map[string]any) map[string]any {
 	return update
 }
 
+// installedEntry returns the write entry the served installed row binds for one
+// application (APPSTORE-C-87).
+func installedEntry(t *testing.T, shell *harness.Shell, token, name string) map[string]any {
+	t.Helper()
+	served := support.Page(t, shell, token, appcenter.PageID)
+	for _, item := range harness.Items(t, served) {
+		if harness.String(item, "id") != appcenter.InstalledItem {
+			continue
+		}
+		rows, _ := item["rows"].([]any)
+		for _, raw := range rows {
+			row, _ := raw.(map[string]any)
+			value, _ := row["value"].(map[string]any)
+			if harness.String(value, "name") != name {
+				continue
+			}
+			entry, _ := row["entry"].(map[string]any)
+			if entry == nil {
+				t.Fatalf("installed row %q carries no bound entry: %v", name, row)
+			}
+			return entry
+		}
+	}
+	t.Fatalf("the served page carries no installed row %q", name)
+	return nil
+}
+
+// negotiatedHeaders carries the bearer token and the preview-confirm-v1
+// negotiation header the shell sends with an instance action (APPSTORE-C-84).
+func negotiatedHeaders(token string) map[string]string {
+	return map[string]string{
+		"Authorization": "Bearer " + token,
+		controlplane.InstanceActionProtocolHeader: controlplane.InstanceActionProtocolV1,
+	}
+}
+
 // install installs one application from the entry through the page's install
 // action, so the write is the one the page declares.
 func install(t *testing.T, shell *harness.Shell, token, name string) {
@@ -142,14 +179,12 @@ func install(t *testing.T, shell *harness.Shell, token, name string) {
 	}
 }
 
-// requestUpgrade submits the upgrade through the write the page's upgrade entry
-// declares; the body accepts the target package's config.
+// requestUpgrade submits the target spec through the control plane's resource
+// write, the framework's upgrade trigger (KOSD-C-32); the page's instance
+// actions are admission declarations and never submission targets
+// (APPSTORE-C-84).
 func requestUpgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell, token, name string, config map[string]any) {
 	t.Helper()
-	method, path := harness.PageAction(t, appcenter.Page(), appcenter.UpgradeAction, name, harness.Namespace)
-	if method != http.MethodPut {
-		t.Fatalf("upgrade action = %s, want a PUT", method)
-	}
 	body := harness.ApplicationManifest(name, harness.Namespace, entryID, targetNamespace, config, nil)
 	body["metadata"] = map[string]any{
 		"name":            name,
@@ -157,7 +192,7 @@ func requestUpgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell
 		"labels":          map[string]any{"managed-by": "kosd"},
 		"resourceVersion": cluster.Get(t, "v1beta1", "Application", name).GetResourceVersion(),
 	}
-	if status, answer := shell.Call(t, method, path+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
+	if status, answer := shell.Call(t, http.MethodPut, appcenter.ApplicationPath+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
 		t.Fatalf("request the upgrade of %s = %d %v", name, status, answer)
 	}
 }
@@ -217,7 +252,7 @@ func TestUpgradePreview__showsTheTargetVersionAndFrameworkPreflightBeforeConfirm
 	cluster.EnsureNamespace(t, targetNamespace)
 	cluster.EnsureNamespace(t, api.SystemNamespace)
 
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
@@ -301,6 +336,103 @@ func TestUpgradePreview__showsTheTargetVersionAndFrameworkPreflightBeforeConfirm
 
 	// The apply step finishes the upgrade; the page then reports the settled
 	// state and no outstanding update.
+	if phase := cluster.SettleApplication(t, controller, appName, 5); phase != app.PhaseReady {
+		t.Fatalf("phase = %q, want %q after the upgrade", phase, app.PhaseReady)
+	}
+	if version := downstreamVersion(t, cluster); version != "two" {
+		t.Fatalf("downstream version = %q, want the upgraded %q", version, "two")
+	}
+	if settled := updateOf(t, installedOf(t, shell, token, appName)); settled["available"] != false {
+		t.Fatalf("update = %v, want none once the target is applied", settled)
+	}
+}
+
+// TestUpgradeConfirmation__submitsThePreviewRefAndReadsBackTheUpgrade walks one
+// upgrade through the page's declared preview-confirm-v1 protocol: the row's
+// preflight route returns the framework's plan and a confirmation descriptor,
+// submitting only that descriptor's previewRef applies the target, and the
+// served page reports the settled state (APPSTORE-AC-77, APPSTORE-C-84).
+func TestUpgradeConfirmation__submitsThePreviewRefAndReadsBackTheUpgrade(t *testing.T) {
+	cluster := harness.Start(t)
+	cluster.EnsureNamespace(t, targetNamespace)
+	cluster.EnsureNamespace(t, api.SystemNamespace)
+
+	configure, bind := support.Router(cluster)
+	shell := cluster.StartShell(t, configure)
+	token := shell.SignInOwner(t, ownerName, ownerPass)
+	bind(shell)
+	artifacts := extension.MemoryArtifacts{}
+	shell.Use(cluster.InstallPackageWith(t, component, shipped(t), artifacts, shell.Retention()))
+	shell.Use(cluster.InstallPackageWith(t, sourceComponent,
+		offering(definition(t, "1.0.0", "one", modeField("one"))), artifacts, shell.Retention()))
+	shell.SyncCatalogue(t)
+	stampAttribution(t, cluster)
+
+	install(t, shell, token, appName)
+	controller := cluster.ApplicationController(t, app.Options{})
+	if phase := cluster.SettleApplication(t, controller, appName, 5); phase != app.PhaseReady {
+		t.Fatalf("phase = %q, want %q after the install", phase, app.PhaseReady)
+	}
+
+	// Publish a higher version that keeps the applied config default, so the
+	// preflight finds an executable plan (KOSD-C-141).
+	target := definition(t, "2.0.0", "two", modeField("one"))
+	publish(t, cluster, shell, artifacts, target)
+
+	// The served row binds the preflight route and the target digest; the
+	// confirmation route comes from the preflight answer.
+	entry := installedEntry(t, shell, token, appName)
+	preflight, _ := entry["preflight"].(map[string]any)
+	if method := harness.String(preflight, "method"); method != http.MethodPost {
+		t.Fatalf("preflight method = %q, want POST", method)
+	}
+	preflightPath := harness.String(preflight, "path")
+	preflightBody, _ := preflight["body"].(map[string]any)
+	if digest := harness.String(preflightBody, "targetDigest"); digest != target.Package.Digest {
+		t.Fatalf("preflight targetDigest = %q, want %q", digest, target.Package.Digest)
+	}
+
+	actions := support.InstanceActions(t, cluster, shell)
+	status, answer := actions.Call(t, http.MethodPost, preflightPath, preflightBody, negotiatedHeaders(token))
+	if status != http.StatusOK {
+		t.Fatalf("upgrade preflight = %d %v", status, answer)
+	}
+	if refusal, _ := answer["refusal"].(map[string]any); refusal != nil {
+		t.Fatalf("upgrade preflight refusal = %v, want an executable plan", refusal)
+	}
+	confirmation, _ := answer["confirmation"].(map[string]any)
+	confirmPath := harness.String(confirmation, "path")
+	if method := harness.String(confirmation, "method"); method != http.MethodPost || confirmPath == "" {
+		t.Fatalf("confirmation = %v, want a POST path", confirmation)
+	}
+	confirmBody, _ := confirmation["body"].(map[string]any)
+	if len(confirmBody) != 1 || harness.String(confirmBody, "previewRef") == "" {
+		t.Fatalf("confirmation body = %v, want only previewRef", confirmBody)
+	}
+
+	status, accepted := actions.Call(t, http.MethodPost, confirmPath, confirmBody, negotiatedHeaders(token))
+	if status != http.StatusAccepted {
+		t.Fatalf("upgrade confirmation = %d %v, want 202", status, accepted)
+	}
+	if isAccepted, _ := accepted["accepted"].(bool); !isAccepted {
+		t.Fatalf("confirmation = %v, want accepted", accepted)
+	}
+
+	// The confirmation requests the target; the controller then computes the
+	// framework's preflight report the page reads back.
+	cluster.ApplicationRound(t, controller, appName)
+	preflighted := installedOf(t, shell, token, appName)
+	preview, ok := updateOf(t, preflighted)["preview"].(map[string]any)
+	if !ok {
+		t.Fatalf("update = %v, want the framework's preflight report after the confirmation", updateOf(t, preflighted))
+	}
+	if targetDigest := harness.String(preview, "target"); targetDigest != target.Package.Digest {
+		t.Fatalf("preview target = %q, want %q", targetDigest, target.Package.Digest)
+	}
+	if version := downstreamVersion(t, cluster); version != "one" {
+		t.Fatalf("downstream version = %q, want %q while only the preflight ran", version, "one")
+	}
+
 	if phase := cluster.SettleApplication(t, controller, appName, 5); phase != app.PhaseReady {
 		t.Fatalf("phase = %q, want %q after the upgrade", phase, app.PhaseReady)
 	}

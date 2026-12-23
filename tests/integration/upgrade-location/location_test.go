@@ -24,6 +24,7 @@ import (
 	"github.com/tsic404/kosd/api"
 	"github.com/tsic404/kosd/api/v1beta1"
 	"github.com/tsic404/kosd/pkg/app"
+	"github.com/tsic404/kosd/pkg/controlplane"
 	"github.com/tsic404/kosd/pkg/extension"
 	"github.com/tsic404/kosd/pkg/markers"
 	"github.com/tsic404/kosd/pkg/panel"
@@ -139,11 +140,7 @@ func updaterReader(cluster *harness.Cluster) func(*panel.Config) {
 // page reads one declared page as the session receives it.
 func page(t *testing.T, shell *harness.Shell, token, id string) map[string]any {
 	t.Helper()
-	status, body := shell.Call(t, http.MethodGet, "/api/v1/pages/"+id, nil, token)
-	if status != http.StatusOK {
-		t.Fatalf("read page %s = %d %v", id, status, body)
-	}
-	return body
+	return support.Page(t, shell, token, id)
 }
 
 // itemOf returns one item of a served page.
@@ -218,7 +215,7 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 	cluster.EnsureNamespace(t, targetNamespace)
 	cluster.EnsureNamespace(t, api.SystemNamespace)
 
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure, updaterReader(cluster))
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
@@ -226,7 +223,8 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 	shell.Use(cluster.InstallPackageWith(t, component, shipped(t), artifacts, shell.Retention()))
 	shell.Use(cluster.InstallPackageWith(t, "taskmanager", runView(), artifacts, shell.Retention()))
 	shell.Use(cluster.InstallPackageWith(t, updater.Identifier, updater.Declaration(), artifacts, shell.Retention()))
-	shell.Use(cluster.InstallPackageWith(t, sourceID, offering(definition(t, "1.0.0", "one")), artifacts, shell.Retention()))
+	installedDefinition := definition(t, "1.0.0", "one")
+	shell.Use(cluster.InstallPackageWith(t, sourceID, offering(installedDefinition), artifacts, shell.Retention()))
 	shell.SyncCatalogue(t)
 	stampAttribution(t, cluster)
 
@@ -243,7 +241,8 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 
 	// The catalogue publishes a higher version and completes the sync; no user
 	// action follows it (APPSTORE-C-80).
-	shell.Use(cluster.UpgradePackage(t, sourceID, offering(definition(t, "2.0.0", "two")), artifacts))
+	targetDefinition := definition(t, "2.0.0", "two")
+	shell.Use(cluster.UpgradePackage(t, sourceID, offering(targetDefinition), artifacts))
 	shell.SyncCatalogue(t)
 	stampAttribution(t, cluster)
 
@@ -281,11 +280,43 @@ func TestUpgradeEntry__livesOnlyInTheAppCenter(t *testing.T) {
 	if entry == nil {
 		t.Fatalf("app-center installed rows = %v, want the upgrade entry on %q", rows, appName)
 	}
-	if entryMethod := harness.String(entry, "method"); entryMethod != http.MethodPut {
-		t.Fatalf("upgrade entry method = %q, want PUT", entryMethod)
+	base := "/api/v1/instances/" + harness.Namespace + "/" + appName
+	if entryMethod := harness.String(entry, "method"); entryMethod != http.MethodPost {
+		t.Fatalf("upgrade entry method = %q, want POST", entryMethod)
 	}
-	if entryPath := harness.String(entry, "path"); entryPath != appcenter.ApplicationPath {
-		t.Fatalf("upgrade entry path = %q, want %q", entryPath, appcenter.ApplicationPath)
+	if entryPath := harness.String(entry, "path"); entryPath != base+"/upgrade" {
+		t.Fatalf("upgrade entry path = %q, want %q", entryPath, base+"/upgrade")
+	}
+	if action := harness.String(entry, "action"); action != appcenter.UpgradeAction {
+		t.Fatalf("upgrade entry action = %q, want %q", action, appcenter.UpgradeAction)
+	}
+	preflight, _ := entry["preflight"].(map[string]any)
+	if preflightPath := harness.String(preflight, "path"); preflightPath != base+"/upgrade-preflight" {
+		t.Fatalf("upgrade preflight path = %q, want %q", preflightPath, base+"/upgrade-preflight")
+	}
+	if digest := harness.String(preflight, "body", "targetDigest"); digest != targetDefinition.Package.Digest {
+		t.Fatalf("upgrade preflight target digest = %q, want %q", digest, targetDefinition.Package.Digest)
+	}
+
+	// Submitting the installed digest is refused: the preflight only accepts the
+	// published target, so a stale digest cannot confirm an upgrade
+	// (APPSTORE-C-84).
+	actions := support.InstanceActions(t, cluster, shell)
+	negotiated := map[string]string{
+		"Authorization": "Bearer " + token,
+		controlplane.InstanceActionProtocolHeader: controlplane.InstanceActionProtocolV1,
+	}
+	status, answer := actions.Call(t, http.MethodPost, base+"/upgrade-preflight",
+		map[string]any{"targetDigest": installedDefinition.Package.Digest}, negotiated)
+	if status != http.StatusOK {
+		t.Fatalf("preflight of the installed digest = %d %v, want 200 with a refusal", status, answer)
+	}
+	refusal, _ := answer["refusal"].(map[string]any)
+	if refusal == nil || harness.String(refusal, "code") != app.UpgradeRefusedTargetUnavailable {
+		t.Fatalf("preflight of the installed digest = %v, want the target-unavailable refusal", answer)
+	}
+	if _, present := answer["confirmation"]; present {
+		t.Fatalf("preflight of the installed digest = %v, want no confirmation", answer)
 	}
 
 	// The run view's application page lists the installed application and the
