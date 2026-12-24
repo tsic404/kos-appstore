@@ -1,0 +1,259 @@
+{
+ "head": "5ce2566d69bff283d975a2f7b59f97c2c1581759",
+ "design_anchor": "tsic/kos-design@3b7608e5c1c174cd2ecfa765ab985cc3f6565664",
+ "browser": "Chromium 158.0.8127.107 (headless, CDP driven)",
+ "page": "shipped assets/index.html, app.js, app.css from this head, embedded in a same-origin console frame",
+ "control_plane": "local stand-in answering GET /api/v1/pages/app-center; not a real cluster",
+ "assertions": {
+  "problems": [],
+  "passed": true
+ },
+ "console": [],
+ "network": {
+  "requests": [
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/harness",
+    "type": "Document"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/index.html?kos-console=http%3A%2F%2F127.0.0.1%3A43359&kos-window=w-1",
+    "type": "Document"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/app.css",
+    "type": "Stylesheet"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/app.js",
+    "type": "Script"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/api/v1/pages/app-center",
+    "type": "Fetch"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/favicon.ico",
+    "type": "Other"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/harness",
+    "type": "Document"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/index.html?kos-console=http%3A%2F%2F127.0.0.1%3A43359&kos-window=w-1",
+    "type": "Document"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/app.css",
+    "type": "Stylesheet"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/app/app.js",
+    "type": "Script"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/api/v1/pages/app-center",
+    "type": "Fetch"
+   },
+   {
+    "method": "GET",
+    "url": "http://127.0.0.1:43359/favicon.ico",
+    "type": "Other"
+   }
+  ],
+  "responses": [
+   {
+    "url": "http://127.0.0.1:43359/harness",
+    "status": 200,
+    "mimeType": "text/html"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/index.html?kos-console=http%3A%2F%2F127.0.0.1%3A43359&kos-window=w-1",
+    "status": 200,
+    "mimeType": "text/html"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/app.css",
+    "status": 200,
+    "mimeType": "text/css"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/app.js",
+    "status": 200,
+    "mimeType": "text/javascript"
+   },
+   {
+    "url": "http://127.0.0.1:43359/api/v1/pages/app-center",
+    "status": 200,
+    "mimeType": "application/json"
+   },
+   {
+    "url": "http://127.0.0.1:43359/favicon.ico",
+    "status": 204,
+    "mimeType": "text/plain"
+   },
+   {
+    "url": "http://127.0.0.1:43359/harness",
+    "status": 200,
+    "mimeType": "text/html"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/index.html?kos-console=http%3A%2F%2F127.0.0.1%3A43359&kos-window=w-1",
+    "status": 200,
+    "mimeType": "text/html"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/app.css",
+    "status": 200,
+    "mimeType": "text/css"
+   },
+   {
+    "url": "http://127.0.0.1:43359/app/app.js",
+    "status": 200,
+    "mimeType": "text/javascript"
+   },
+   {
+    "url": "http://127.0.0.1:43359/api/v1/pages/app-center",
+    "status": 200,
+    "mimeType": "application/json"
+   },
+   {
+    "url": "http://127.0.0.1:43359/favicon.ico",
+    "status": 204,
+    "mimeType": "text/plain"
+   }
+  ],
+  "failures": []
+ },
+ "runs": {
+  "wide": {
+   "viewport": "1440x900",
+   "iframe": "1120x720",
+   "screenshots": [
+    "evidence/permissions-5ce2566-01-declared-1440x900.png",
+    "evidence/permissions-5ce2566-02-undeclared-1440x900.png",
+    "evidence/permissions-5ce2566-03-unverifiable-1440x900.png"
+   ],
+   "observed": {
+    "declared": {
+     "status": "3 个条目 · 0 个已安装应用",
+     "entries": [
+      "通知中心向订阅者投递通知1.2.0 · 来源 kos-appstore",
+      "纯静态站点不声明任何应用权限的静态站点1.0.0 · 来源 kos-appstore",
+      "无效权限声明权限声明重复的目录条目1.0.0 · 来源 kos-appstore不可安装：包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     ],
+     "detail": "显示名称通知中心说明向订阅者投递通知标识notify-demo版本1.2.0来源kos-appstore包摘要sha256:12855981889628b0823bb5acba502e77a065ec318bc09dfed58f77d69fb1d7ac依赖notify · >=1.0 · 集群级 · 可选权限notifications安装参数replicas · integer · 默认 1 · 最小 1 · 最大 5 · 副本数条目是安装来源；安装后才会产生应用。窗口不提供安装入口。",
+     "rows": {
+      "显示名称": "通知中心",
+      "说明": "向订阅者投递通知",
+      "标识": "notify-demo",
+      "版本": "1.2.0",
+      "来源": "kos-appstore",
+      "包摘要": "sha256:12855981889628b0823bb5acba502e77a065ec318bc09dfed58f77d69fb1d7ac",
+      "依赖": "notify · >=1.0 · 集群级 · 可选",
+      "权限": "notifications",
+      "安装参数": "replicas · integer · 默认 1 · 最小 1 · 最大 5 · 副本数"
+     },
+     "detailButtons": [],
+     "documentWidth": 1120,
+     "scrollWidth": 1120,
+     "overflow": false
+    },
+    "undeclared": {
+     "status": "3 个条目 · 0 个已安装应用",
+     "entries": [
+      "通知中心向订阅者投递通知1.2.0 · 来源 kos-appstore",
+      "纯静态站点不声明任何应用权限的静态站点1.0.0 · 来源 kos-appstore",
+      "无效权限声明权限声明重复的目录条目1.0.0 · 来源 kos-appstore不可安装：包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     ],
+     "detail": "显示名称纯静态站点说明不声明任何应用权限的静态站点标识plain-demo版本1.0.0来源kos-appstore包摘要sha256:73bdca738911277de8890b130140a270207ef4dd9864f8a69b17ded57236ea59依赖无权限未声明权限安装参数无条目是安装来源；安装后才会产生应用。窗口不提供安装入口。",
+     "rows": {
+      "显示名称": "纯静态站点",
+      "说明": "不声明任何应用权限的静态站点",
+      "标识": "plain-demo",
+      "版本": "1.0.0",
+      "来源": "kos-appstore",
+      "包摘要": "sha256:73bdca738911277de8890b130140a270207ef4dd9864f8a69b17ded57236ea59",
+      "依赖": "无",
+      "权限": "未声明权限",
+      "安装参数": "无"
+     },
+     "detailButtons": [],
+     "documentWidth": 1120,
+     "scrollWidth": 1120,
+     "overflow": false
+    },
+    "unverifiable": {
+     "status": "3 个条目 · 0 个已安装应用",
+     "entries": [
+      "通知中心向订阅者投递通知1.2.0 · 来源 kos-appstore",
+      "纯静态站点不声明任何应用权限的静态站点1.0.0 · 来源 kos-appstore",
+      "无效权限声明权限声明重复的目录条目1.0.0 · 来源 kos-appstore不可安装：包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     ],
+     "detail": "显示名称无效权限声明说明权限声明重复的目录条目标识invalid-demo版本1.0.0来源kos-appstore包摘要sha256:b5e12fc9b6bb8c5d1d8b3bbcaac6b64374a19c75d0bc60df05db3142d90840f1依赖无权限无法验证权限安装参数无不可安装包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice条目是安装来源；安装后才会产生应用。窗口不提供安装入口。",
+     "rows": {
+      "显示名称": "无效权限声明",
+      "说明": "权限声明重复的目录条目",
+      "标识": "invalid-demo",
+      "版本": "1.0.0",
+      "来源": "kos-appstore",
+      "包摘要": "sha256:b5e12fc9b6bb8c5d1d8b3bbcaac6b64374a19c75d0bc60df05db3142d90840f1",
+      "依赖": "无",
+      "权限": "无法验证权限",
+      "安装参数": "无",
+      "不可安装": "包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     },
+     "detailButtons": [],
+     "documentWidth": 1120,
+     "scrollWidth": 1120,
+     "overflow": false
+    }
+   }
+  },
+  "narrow": {
+   "viewport": "390x844",
+   "iframe": "390x844",
+   "screenshots": [
+    "evidence/permissions-5ce2566-04-unverifiable-390x844.png"
+   ],
+   "observed": {
+    "unverifiable": {
+     "status": "3 个条目 · 0 个已安装应用",
+     "entries": [
+      "通知中心向订阅者投递通知1.2.0 · 来源 kos-appstore",
+      "纯静态站点不声明任何应用权限的静态站点1.0.0 · 来源 kos-appstore",
+      "无效权限声明权限声明重复的目录条目1.0.0 · 来源 kos-appstore不可安装：包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     ],
+     "detail": "显示名称无效权限声明说明权限声明重复的目录条目标识invalid-demo版本1.0.0来源kos-appstore包摘要sha256:b5e12fc9b6bb8c5d1d8b3bbcaac6b64374a19c75d0bc60df05db3142d90840f1依赖无权限无法验证权限安装参数无不可安装包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice条目是安装来源；安装后才会产生应用。窗口不提供安装入口。",
+     "rows": {
+      "显示名称": "无效权限声明",
+      "说明": "权限声明重复的目录条目",
+      "标识": "invalid-demo",
+      "版本": "1.0.0",
+      "来源": "kos-appstore",
+      "包摘要": "sha256:b5e12fc9b6bb8c5d1d8b3bbcaac6b64374a19c75d0bc60df05db3142d90840f1",
+      "依赖": "无",
+      "权限": "无法验证权限",
+      "安装参数": "无",
+      "不可安装": "包内容与摘要不一致或定义不合法：permission \"notifications\" is declared twice"
+     },
+     "detailButtons": [],
+     "documentWidth": 390,
+     "scrollWidth": 390,
+     "overflow": false
+    }
+   }
+  }
+ }
+}
