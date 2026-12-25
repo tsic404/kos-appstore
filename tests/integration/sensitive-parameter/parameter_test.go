@@ -98,7 +98,7 @@ func shipped(t *testing.T) extension.Declaration {
 // reads every surface C-14 names for a sensitive parameter.
 func TestSensitiveParameter__isNeverReadBackFromProjectionLogsOrDiagnostics(t *testing.T) {
 	cluster := harness.Start(t)
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)

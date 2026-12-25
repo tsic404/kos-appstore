@@ -576,11 +576,16 @@ export function createAppCenter({
     return list;
   }
 
-  // permissionList shows the capability names the package declares for the
-  // entry's application. The set is the declaration's, so a name it omits never
-  // appears and there is no entry to grant one (APPSTORE-C-77, KOSD-C-73).
+  // permissionList shows the capability names the entry's definition declares.
+  // An empty array is the determined empty set, while a null set is a
+  // declaration the control plane could not verify; the entry stays
+  // uninstallable with its reason, so the two states never read alike
+  // (APPSTORE-C-77, KOSD-C-73).
   function permissionList(permissions) {
-    if (!Array.isArray(permissions) || permissions.length === 0) {
+    if (!Array.isArray(permissions)) {
+      return text("无法验证权限");
+    }
+    if (permissions.length === 0) {
       return text("未声明权限");
     }
     const list = doc.createElement("ul");

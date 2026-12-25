@@ -142,7 +142,7 @@ func TestInstallFlow__walksFromCatalogueDetailToTheInstalledList(t *testing.T) {
 	cluster.EnsureNamespace(t, targetNamespace)
 	cluster.EnsureNamespace(t, api.SystemNamespace)
 
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)

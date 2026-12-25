@@ -157,14 +157,12 @@ func install(t *testing.T, cluster *harness.Cluster, shell *harness.Shell, token
 	}
 }
 
-// upgrade submits the page's upgrade write with the target config and waits for
-// the application to settle.
+// upgrade submits the target spec through the control plane's resource write
+// with the target config and waits for the application to settle. The page's
+// instance actions are admission declarations and never submission targets
+// (APPSTORE-C-84).
 func upgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell, token, name, entry string, config map[string]any) {
 	t.Helper()
-	method, path := harness.PageAction(t, appcenter.Page(), appcenter.UpgradeAction, name, harness.Namespace)
-	if method != http.MethodPut {
-		t.Fatalf("upgrade action = %s, want a PUT", method)
-	}
 	body := harness.ApplicationManifest(name, harness.Namespace, entry, targetNamespace, config, nil)
 	body["metadata"] = map[string]any{
 		"name":            name,
@@ -172,7 +170,7 @@ func upgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell, token
 		"labels":          map[string]any{"managed-by": "kosd"},
 		"resourceVersion": cluster.Get(t, "v1beta1", "Application", name).GetResourceVersion(),
 	}
-	if status, answer := shell.Call(t, method, path+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
+	if status, answer := shell.Call(t, http.MethodPut, appcenter.ApplicationPath+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
 		t.Fatalf("request the upgrade of %s = %d %v", name, status, answer)
 	}
 	if phase := cluster.SettleApplication(t, cluster.ApplicationController(t, app.Options{}), name, 5); phase != app.PhaseReady {
@@ -216,7 +214,7 @@ func TestUpgradeExecution__completesTheExecutablePathAndBlocksTheSensitiveOne(t 
 	cluster.EnsureNamespace(t, targetNamespace)
 	cluster.EnsureNamespace(t, api.SystemNamespace)
 
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
@@ -316,14 +314,13 @@ func TestUpgradeExecution__completesTheExecutablePathAndBlocksTheSensitiveOne(t 
 	// the write and the application stays where it was (KOSD-C-59,
 	// APPSTORE-AC-81).
 	guest := shell.Account(t, token, guestName, guestPass, write.RoleGuest)
-	method, path := harness.PageAction(t, appcenter.Page(), appcenter.UpgradeAction, openApp, harness.Namespace)
 	refused := harness.ApplicationManifest(openApp, harness.Namespace, openEntry, targetNamespace, map[string]any{"mode": "three"}, nil)
 	refused["metadata"] = map[string]any{
 		"name":            openApp,
 		"namespace":       harness.Namespace,
 		"resourceVersion": cluster.Get(t, "v1beta1", "Application", openApp).GetResourceVersion(),
 	}
-	if status, answer := shell.Call(t, method, path+"/"+openApp+"?namespace="+harness.Namespace, refused, guest); status != http.StatusForbidden {
+	if status, answer := shell.Call(t, http.MethodPut, appcenter.ApplicationPath+"/"+openApp+"?namespace="+harness.Namespace, refused, guest); status != http.StatusForbidden {
 		t.Fatalf("guest upgrade = %d %v, want 403", status, answer)
 	}
 	if version := downstreamVersion(t, cluster, openApp); version != "2.0.0" {

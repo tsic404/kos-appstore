@@ -36,7 +36,7 @@ const (
 // path names the missing source (APPSTORE-TC-10).
 func TestSourceRemoval__keepsTheInstalledApplicationAndMarksItsUpgradePathSourceMissing(t *testing.T) {
 	cluster := harness.Start(t)
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)

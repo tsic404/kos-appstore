@@ -6,7 +6,7 @@ require (
 	github.com/tsic404/kos-sdk v0.0.0-20261216062231-0e4b048026b8
 	github.com/tsic404/kos-taskmanager v0.0.0-20261123082841-27bc8004826d
 	github.com/tsic404/kos-updater v0.0.0-20261204045208-67712ce384c9
-	github.com/tsic404/kosd v0.0.0-20261216170958-70707f7a4c06
+	github.com/tsic404/kosd v0.0.0-20261224012819-09d020ec2ef5
 	k8s.io/apimachinery v0.37.2
 	k8s.io/client-go v0.37.2
 	sigs.k8s.io/yaml v1.6.0

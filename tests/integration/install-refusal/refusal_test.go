@@ -9,6 +9,7 @@ package installrefusal
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,18 +100,6 @@ func entryNamed(t *testing.T, entries []map[string]any, id string) map[string]an
 	return nil
 }
 
-// pageNamed returns one page by identity.
-func pageNamed(t *testing.T, pages []map[string]any, id string) map[string]any {
-	t.Helper()
-	for _, page := range pages {
-		if harness.String(page, "id") == id {
-			return page
-		}
-	}
-	t.Fatalf("pages = %v, want the page %q", pages, id)
-	return nil
-}
-
 // contains reports whether the decoded list carries value.
 func contains(values []any, value string) bool {
 	for _, candidate := range values {
@@ -125,7 +114,7 @@ func contains(values []any, value string) bool {
 // C-32 name, then checks the upgrade write applies the same structure.
 func TestInstallRefusal__listsMissingCapabilitiesAndRejectsOutOfRangeConfig(t *testing.T) {
 	cluster := harness.Start(t)
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)
@@ -154,17 +143,24 @@ func TestInstallRefusal__listsMissingCapabilitiesAndRejectsOutOfRangeConfig(t *t
 	shell.SyncCatalogue(t)
 
 	// The app center page is the install entry C-31 describes: its items name
-	// the install and upgrade writes.
-	status, body := shell.Call(t, http.MethodGet, "/api/v1/pages", nil, token)
-	if status != http.StatusOK {
-		t.Fatalf("list pages = %d %v", status, body)
-	}
-	page := pageNamed(t, harness.Items(t, body), appcenter.PageID)
+	// the install and upgrade writes. The three instance actions ride on the
+	// preview-confirm-v1 negotiation, so the read carries its header
+	// (APPSTORE-C-84).
+	page := support.Page(t, shell, token, appcenter.PageID)
 	if title := harness.String(page, "title"); title == "" {
 		t.Fatalf("page = %v, want a title", page)
 	}
-	if actions, _ := page["actions"].([]any); len(actions) != 4 {
-		t.Fatalf("page = %v, want the install, upgrade, rollback and uninstall entries", page)
+	actionIDs := make([]string, 0, 4)
+	actions, _ := page["actions"].([]any)
+	for _, raw := range actions {
+		action, _ := raw.(map[string]any)
+		actionIDs = append(actionIDs, harness.String(action, "id"))
+	}
+	slices.Sort(actionIDs)
+	wantActions := []string{appcenter.InstallAction, appcenter.UpgradeAction, appcenter.RollbackAction, appcenter.UninstallAction}
+	slices.Sort(wantActions)
+	if !slices.Equal(actionIDs, wantActions) {
+		t.Fatalf("page actions = %v, want the install, upgrade, rollback and uninstall entries", actionIDs)
 	}
 
 	// The served page lays the install form out of the entry's config structure:
@@ -202,7 +198,7 @@ func TestInstallRefusal__listsMissingCapabilitiesAndRejectsOutOfRangeConfig(t *t
 
 	// The entry read model already reports the missing capability and the
 	// reason it cannot be installed.
-	status, body = shell.Call(t, http.MethodGet, "/api/v1/catalogue/entries", nil, token)
+	status, body := shell.Call(t, http.MethodGet, "/api/v1/catalogue/entries", nil, token)
 	if status != http.StatusOK {
 		t.Fatalf("list entries = %d %v", status, body)
 	}

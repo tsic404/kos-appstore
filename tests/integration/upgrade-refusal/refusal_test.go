@@ -161,14 +161,12 @@ func install(t *testing.T, shell *harness.Shell, token, name string) {
 	}
 }
 
-// requestUpgrade submits the target package through the write the page's upgrade
-// entry declares; the spec write is the framework's upgrade trigger (KOSD-C-32).
+// requestUpgrade submits the target package through the control plane's
+// resource write, the framework's upgrade trigger (KOSD-C-32); the page's
+// instance actions are admission declarations and never submission targets
+// (APPSTORE-C-84).
 func requestUpgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell, token, name string, config map[string]any) {
 	t.Helper()
-	method, path := harness.PageAction(t, appcenter.Page(), appcenter.UpgradeAction, name, harness.Namespace)
-	if method != http.MethodPut {
-		t.Fatalf("upgrade action = %s, want a PUT", method)
-	}
 	body := harness.ApplicationManifest(name, harness.Namespace, entryID, targetNamespace, config, nil)
 	body["metadata"] = map[string]any{
 		"name":            name,
@@ -176,7 +174,7 @@ func requestUpgrade(t *testing.T, cluster *harness.Cluster, shell *harness.Shell
 		"labels":          map[string]any{"managed-by": "kosd"},
 		"resourceVersion": cluster.Get(t, "v1beta1", "Application", name).GetResourceVersion(),
 	}
-	if status, answer := shell.Call(t, method, path+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
+	if status, answer := shell.Call(t, http.MethodPut, appcenter.ApplicationPath+"/"+name+"?namespace="+harness.Namespace, body, token); status != http.StatusAccepted {
 		t.Fatalf("request the upgrade of %s = %d %v", name, status, answer)
 	}
 }
@@ -212,7 +210,7 @@ func TestUpgradeRefusal__namesTheIrreversibleItemAndOffersNoBypass(t *testing.T)
 	cluster.EnsureNamespace(t, targetNamespace)
 	cluster.EnsureNamespace(t, api.SystemNamespace)
 
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	token := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)

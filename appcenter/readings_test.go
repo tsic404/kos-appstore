@@ -33,20 +33,37 @@ func (d declarations) Capabilities() []extension.Capability { return nil }
 // definitionWith builds one valid definition pinned to its content digest.
 func definitionWith(t *testing.T, structure []v1beta1.ConfigField, requires []v1beta1.CapabilityRequirement) v1beta1.ApplicationDefinitionSpec {
 	t.Helper()
+	return definitionWithPermissions(t, structure, requires, nil)
+}
+
+// definitionWithPermissions builds one valid definition declaring the given
+// application permissions, pinned to its content digest.
+func definitionWithPermissions(t *testing.T, structure []v1beta1.ConfigField, requires []v1beta1.CapabilityRequirement, permissions []string) v1beta1.ApplicationDefinitionSpec {
+	t.Helper()
+	spec := definitionWithDeclaredPermissions(t, structure, requires, permissions)
+	if err := app.ValidateDefinition(spec); err != nil {
+		t.Fatalf("the definition is invalid: %v", err)
+	}
+	return spec
+}
+
+// definitionWithDeclaredPermissions builds one definition pinned to its content
+// digest without assuming the declaration is valid, so a case can exercise a
+// declaration the control plane cannot verify.
+func definitionWithDeclaredPermissions(t *testing.T, structure []v1beta1.ConfigField, requires []v1beta1.CapabilityRequirement, permissions []string) v1beta1.ApplicationDefinitionSpec {
+	t.Helper()
 	spec := v1beta1.ApplicationDefinitionSpec{
-		Package:  v1beta1.PackageIdentity{Version: "1.0.0"},
-		Config:   structure,
-		Template: template,
-		Requires: requires,
+		Package:     v1beta1.PackageIdentity{Version: "1.0.0"},
+		Config:      structure,
+		Template:    template,
+		Requires:    requires,
+		Permissions: permissions,
 	}
 	digest, err := app.DefinitionDigest(spec)
 	if err != nil {
 		t.Fatalf("digest the definition: %v", err)
 	}
 	spec.Package.Digest = digest
-	if err := app.ValidateDefinition(spec); err != nil {
-		t.Fatalf("the definition is invalid: %v", err)
-	}
 	return spec
 }
 
@@ -160,51 +177,53 @@ func TestAppCenterLaysOutTheInstallFormFromTheStructure(t *testing.T) {
 	}
 }
 
-// TestAppCenterCarriesOnlyDeclaredPermissions checks the entry value both the
-// detail and the install confirmation render: an entry's permission set equals
-// the set its declared window application carries, an entry without a
-// declaration carries none, and a capability nothing declared never appears
-// (APPSTORE-C-77, KOSD-C-73).
-func TestAppCenterCarriesOnlyDeclaredPermissions(t *testing.T) {
+// TestAppCenterProjectsTheDeclaredPermissionsInThreeStates checks the entry
+// value both the detail and the install confirmation render: the three-state
+// permission set of the catalogue entry travels unchanged, while the package's
+// window applications are never consulted (APPSTORE-C-77).
+func TestAppCenterProjectsTheDeclaredPermissionsInThreeStates(t *testing.T) {
+	// A window application with the same identity as an entry must not add
+	// permissions to it: the entry's own definition is the only source.
 	apps := []manifest.AppManifest{
 		{ID: "notify", Permissions: []manifest.Permission{manifest.PermissionNotifications}},
-		{ID: "wiki", Permissions: []manifest.Permission{manifest.PermissionClipboardRead, manifest.PermissionClipboardRead}},
-		{ID: "unoffered", Permissions: []manifest.Permission{manifest.PermissionExternalLink}},
 	}
 	reader := NewReadings(catalogue.New(declarations{sources: []extension.CatalogueSource{{
 		ID:   "fixture-source",
 		Sync: "pull",
 		Entries: []extension.CatalogueEntry{
-			{ID: "notify", Display: extension.CatalogueDisplay{Name: "Notify"}, Definition: definitionWith(t, nil, nil)},
-			{ID: "wiki", Display: extension.CatalogueDisplay{Name: "Wiki"}, Definition: definitionWith(t, nil, nil)},
+			{ID: "notify", Display: extension.CatalogueDisplay{Name: "Notify"},
+				Definition: definitionWithPermissions(t, nil, nil, []string{"notifications", "file-picker"})},
 			{ID: "plain", Display: extension.CatalogueDisplay{Name: "Plain"}, Definition: definitionWith(t, nil, nil)},
+			{ID: "duplicate", Display: extension.CatalogueDisplay{Name: "Duplicate"},
+				Definition: definitionWithDeclaredPermissions(t, nil, nil, []string{"notifications", "notifications"})},
 		},
 	}}}, nil), nil, apps, nil)
 
 	offers := entriesOf(t, reader)
-	want := map[string][]string{
-		"notify": {"notifications"},
-		"wiki":   {"clipboard-read"},
-		"plain":  {},
+	// An omitted declaration is the empty determined set, a declared set is
+	// passed through in the declared order, and an unverifiable declaration is
+	// null and never the empty set.
+	plain := offerNamed(t, offers, "plain")
+	if listed, ok := plain["permissions"].([]any); !ok || len(listed) != 0 {
+		t.Fatalf("plain permissions = %#v, want []", plain["permissions"])
 	}
-	for id, expected := range want {
-		offer := offerNamed(t, offers, id)
-		listed, ok := offer["permissions"].([]any)
-		if !ok {
-			t.Fatalf("entry %s carries no permission list: %v", id, offer["permissions"])
-		}
-		got := make([]string, 0, len(listed))
-		for _, raw := range listed {
-			got = append(got, raw.(string))
-		}
-		if len(got) != len(expected) {
-			t.Fatalf("entry %s permissions = %v, want %v", id, got, expected)
-		}
-		for index := range expected {
-			if got[index] != expected[index] {
-				t.Fatalf("entry %s permissions = %v, want %v", id, got, expected)
-			}
-		}
+	if installable, _ := plain["installable"].(bool); !installable {
+		t.Fatalf("plain entry = %v, want installable with an empty permission set", plain)
+	}
+	declared := offerNamed(t, offers, "notify")
+	listed, ok := declared["permissions"].([]any)
+	if !ok || len(listed) != 2 || listed[0] != "notifications" || listed[1] != "file-picker" {
+		t.Fatalf("notify permissions = %#v, want [notifications file-picker]", declared["permissions"])
+	}
+	duplicate := offerNamed(t, offers, "duplicate")
+	if installable, _ := duplicate["installable"].(bool); installable {
+		t.Fatalf("duplicate entry = %v, want uninstallable", duplicate)
+	}
+	if value, present := duplicate["permissions"]; !present || value != nil {
+		t.Fatalf("duplicate permissions = %#v (present %v), want null", value, present)
+	}
+	if reason, _ := duplicate["reason"].(string); reason == "" {
+		t.Fatalf("duplicate entry = %v, want the uninstallable reason beside the null set", duplicate)
 	}
 }
 

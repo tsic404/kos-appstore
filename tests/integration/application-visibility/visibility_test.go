@@ -89,7 +89,7 @@ func idsOf(values []map[string]any) []string {
 // depend on who reads it (APPSTORE-C-78, APPSTORE-TC-164).
 func TestApplicationVisibility__filtersTheInstalledListForFourIdentitiesButNotTheCatalogue(t *testing.T) {
 	cluster := harness.Start(t)
-	configure, bind := support.Router(cluster, nil)
+	configure, bind := support.Router(cluster)
 	shell := cluster.StartShell(t, configure)
 	owner := shell.SignInOwner(t, ownerName, ownerPass)
 	bind(shell)

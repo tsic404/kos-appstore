@@ -10,8 +10,6 @@ package appcenter
 
 import (
 	"context"
-	"net/url"
-	"slices"
 	"sort"
 	"time"
 
@@ -37,22 +35,19 @@ type Readings struct {
 	// dynamic reads the applications the page projects; nil serves an empty
 	// installed list.
 	dynamic dynamic.Interface
-	// apps are the window applications the offering package declares (KOSD-C-73).
-	// A permission set belongs to a declared application, so an entry with no
-	// declaration shows none (APPSTORE-C-77).
-	apps []manifest.AppManifest
-	now  func() time.Time
+	now     func() time.Time
 }
 
 // NewReadings builds the page reader. client reads the cluster objects the page
-// projects; nil serves no application. apps carries the window applications the
-// offering package declares; nil declares none. now supplies the observation
-// time; nil reads the clock at request time.
-func NewReadings(service *catalogue.Service, client dynamic.Interface, apps []manifest.AppManifest, now func() time.Time) Readings {
+// projects; nil serves no application. now supplies the observation time; nil
+// reads the clock at request time. The window applications the host passes are
+// not consulted: an entry's permission set is its own definition's declaration
+// and never inferred from the package's App manifest (APPSTORE-C-77).
+func NewReadings(service *catalogue.Service, client dynamic.Interface, _ []manifest.AppManifest, now func() time.Time) Readings {
 	if now == nil {
 		now = time.Now
 	}
-	return Readings{catalogue: service, dynamic: client, apps: apps, now: now}
+	return Readings{catalogue: service, dynamic: client, now: now}
 }
 
 // offer is one catalogue entry as the app-center page renders it (APPSTORE-C-24,
@@ -67,13 +62,6 @@ type offer struct {
 	// fields generated from it; the catalogue API still serves that structure.
 	// encoding/json prefers this shallower field over the embedded one.
 	Config []pages.FormField `json:"config"`
-	// Permissions is the capability set the package declares for the window
-	// application this entry installs (APPSTORE-C-77, KOSD-C-73). The entry
-	// detail and the install confirmation render this one value: a permission the
-	// declaration omits never appears, and there is no grant entry to add it.
-	// Empty means the entry installs no window application or one that declares
-	// no capability.
-	Permissions []string `json:"permissions"`
 }
 
 // conditionView is one application condition as the page renders it (KOSD-C-07).
@@ -161,26 +149,17 @@ type uninstallView struct {
 	Stalled bool `json:"stalled"`
 }
 
-// instanceLinks are the per-instance reads the console session page uses for
-// the rollback preview, the uninstall preview and the change history
-// (KOSD-C-120, KOSD-C-122, KOSD-C-123). The paths are the control plane's; the
-// page owns no second copy of their semantics. Only a writable row carries
-// them (APPSTORE-C-84).
-type instanceLinks struct {
-	RollbackPreflight  string `json:"rollbackPreflight"`
-	UninstallPreflight string `json:"uninstallPreflight"`
-	Changes            string `json:"changes"`
-}
-
 // installedApplication is one application the reading session may see as the
 // program-management row renders it (APPSTORE-C-84, APPSTORE-C-78). Current and
 // previous digests are the application's own baselines (KOSD-C-34, KOSD-C-120);
 // the versions are the catalogue's labels for those digests when it still offers
-// them. Links is present only on a row the session may write, so a read-only
-// row omits the key entirely.
+// them. The shell binds the row's per-instance links from the negotiated
+// protocol and the target write right; the domain reading carries none
+// (APPSTORE-C-87).
 type installedApplication struct {
 	Namespace       string          `json:"namespace"`
 	Name            string          `json:"name"`
+	UID             string          `json:"uid"`
 	Definition      string          `json:"definition,omitempty"`
 	Phase           string          `json:"phase,omitempty"`
 	Health          string          `json:"health,omitempty"`
@@ -191,7 +170,6 @@ type installedApplication struct {
 	PreviousVersion string          `json:"previousVersion,omitempty"`
 	Rollback        *rollbackView   `json:"rollback,omitempty"`
 	Uninstall       *uninstallView  `json:"uninstall,omitempty"`
-	Links           *instanceLinks  `json:"links,omitempty"`
 	Update          updateView      `json:"update"`
 }
 
@@ -202,6 +180,7 @@ type installedApplication struct {
 type upgradePath struct {
 	Namespace  string     `json:"namespace"`
 	Name       string     `json:"name"`
+	UID        string     `json:"uid"`
 	Definition string     `json:"definition"`
 	State      string     `json:"state"`
 	Phase      string     `json:"phase,omitempty"`
@@ -235,7 +214,8 @@ func (r Readings) Read(ctx context.Context, session identity.Session, item exten
 }
 
 // offers renders every catalogue entry with the install form its config
-// structure generates and the permission set its declared application carries.
+// structure generates and the three-state permission set the catalogue
+// projected from the entry's own definition (APPSTORE-C-77).
 // An entry nothing offers stays out, and an empty catalogue renders an empty
 // list rather than a missing value.
 func (r Readings) offers() []offer {
@@ -243,9 +223,8 @@ func (r Readings) offers() []offer {
 	offers := make([]offer, 0, len(entries))
 	for _, entry := range entries {
 		offers = append(offers, offer{
-			Entry:       entry,
-			Config:      pages.FormOf(entry.Config),
-			Permissions: declaredPermissions(r.apps, entry.ID),
+			Entry:  entry,
+			Config: pages.FormOf(entry.Config),
 		})
 	}
 	return offers
@@ -256,9 +235,9 @@ func (r Readings) offers() []offer {
 // application object carries (KOSD-C-33), the current and previous successful
 // baselines (KOSD-C-34, KOSD-C-120), the last rollback and uninstall state, and
 // the update the catalogue offers (APPSTORE-C-79, APPSTORE-C-80). Each row is
-// judged for the session's write permission: only a writable row carries the
-// per-instance links, and a read-only account receives no modification entry
-// and no link (KOSD-C-53, APPSTORE-C-84).
+// judged for the session's write permission, so a read-only account receives
+// no modification entry and no link (KOSD-C-53, APPSTORE-C-84); the shell
+// decides which write links a writable row carries (APPSTORE-C-87).
 func (r Readings) installed(ctx context.Context, session identity.Session) ([]installedApplication, []pages.Row, *controlplane.Error) {
 	applications, failure := r.applications(ctx, session)
 	if failure != nil {
@@ -273,6 +252,7 @@ func (r Readings) installed(ctx context.Context, session identity.Session) ([]in
 		view := installedApplication{
 			Namespace:  application.Namespace,
 			Name:       application.Name,
+			UID:        string(application.UID),
 			Definition: application.Spec.DefinitionRef,
 			Phase:      application.Status.Phase,
 			Health:     string(application.Status.Health.State),
@@ -290,9 +270,6 @@ func (r Readings) installed(ctx context.Context, session identity.Session) ([]in
 			view.PreviousVersion = versionOfDigest(entry, isOffered, previous.DefinitionDigest)
 		}
 		writable, reason := r.writable(ctx, session, visible.object)
-		if writable {
-			view.Links = linksFor(ctx, application.Namespace, application.Name)
-		}
 		installed = append(installed, view)
 		rows = append(rows, pages.Row{Value: view, Writable: writable, Reason: reason})
 	}
@@ -333,6 +310,7 @@ func (r Readings) upgrades(ctx context.Context, session identity.Session) ([]upg
 		view := upgradePath{
 			Namespace:  path.Namespace,
 			Name:       path.Name,
+			UID:        string(application.application.UID),
 			Definition: path.Definition,
 			State:      path.State,
 			Phase:      application.application.Status.Phase,
@@ -470,25 +448,6 @@ func uninstallOf(status *v1beta1.UninstallStatus) *uninstallView {
 	}
 }
 
-// linksFor builds the per-instance reads a writable row offers the console
-// session page (KOSD-C-120, KOSD-C-122, KOSD-C-123). C-84 defines the group for
-// a writable instance row, so it is delivered whole: a read carrying no admitted
-// action set is outside a page read and keeps the write permission's judgement,
-// while a page read that does not admit both group actions omits the key instead
-// of a partial group (KOSD-C-53).
-func linksFor(ctx context.Context, namespace, name string) *instanceLinks {
-	if admitted, inRead := pages.AdmittedActions(ctx); inRead &&
-		(!slices.Contains(admitted, RollbackAction) || !slices.Contains(admitted, UninstallAction)) {
-		return nil
-	}
-	base := "/api/v1/instances/" + url.PathEscape(namespace) + "/" + url.PathEscape(name)
-	return &instanceLinks{
-		RollbackPreflight:  base + "/rollback-preflight",
-		UninstallPreflight: base + "/uninstall-preflight",
-		Changes:            base + "/changes",
-	}
-}
-
 // reader is the cluster read seam for this call.
 func (r Readings) reader() *cluster.Reader {
 	return &cluster.Reader{Dynamic: r.dynamic, Now: r.now}
@@ -570,28 +529,6 @@ func nonNil[T any](values []T) []T {
 		return []T{}
 	}
 	return values
-}
-
-// declaredPermissions collects the capabilities the package declares for the
-// window application an entry installs (APPSTORE-C-77). The application is the
-// declared `App` of the entry's identity; duplicate names collapse and the
-// declaration order is kept, so the same declaration always renders one list.
-// The result is never nil: an entry without a declaration renders an empty set,
-// not a missing value.
-func declaredPermissions(apps []manifest.AppManifest, entryID string) []string {
-	permissions := []string{}
-	for _, app := range apps {
-		if app.ID != entryID {
-			continue
-		}
-		for _, permission := range app.Permissions {
-			name := string(permission)
-			if !slices.Contains(permissions, name) {
-				permissions = append(permissions, name)
-			}
-		}
-	}
-	return permissions
 }
 
 // unresolved names a page reference this reader does not serve.
